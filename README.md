@@ -4,7 +4,7 @@ Web Programlama (IST4017), Proje 5: Kişisel Bütçe Takibi. Kullanıcılar naki
 
 ## Kurulum
 
-Python 3.12, Node.js 24 LTS (en az 22) ve npm gerekir. Komutları repo kökünden açılan iki ayrı PowerShell terminalinde çalıştır.
+Python 3.12, Node.js 24 LTS (en az 22) ve npm gerekir. İlk kurulum için aşağıdaki sunucu ve istemci adımlarını tamamla.
 
 ### Sunucu
 
@@ -16,7 +16,7 @@ Copy-Item .env.example .env
 $key = .\.venv\Scripts\python.exe -c 'import secrets; print(secrets.token_urlsafe(48))'
 (Get-Content .env) -replace '^SECRET_KEY=$', "SECRET_KEY=$key" | Set-Content .env
 .\.venv\Scripts\python.exe -m app.tohum
-.\.venv\Scripts\python.exe -m uvicorn app.main:create_app --factory --port 8010 --reload
+cd ..
 ```
 
 İlk kurulumda `.env` dosyasını oluştur. Sonraki başlatmalarda aynı dosyayı kullan. API belgeleri [localhost:8010/docs](http://127.0.0.1:8010/docs) adresinde açılır. Tohum komutu tekrar çalıştırılabilir ve var olan demo hesaplarını değiştirmez. Demo hesapları yerel kullanım içindir.
@@ -26,8 +26,18 @@ $key = .\.venv\Scripts\python.exe -c 'import secrets; print(secrets.token_urlsaf
 ```powershell
 cd istemci
 npm.cmd ci
-npm.cmd run dev
+cd ..
 ```
+
+### Geliştirme sunucularını başlat
+
+Repo kökünde şu komutu çalıştır:
+
+```powershell
+npm run dev
+```
+
+Bu komut Vite ve FastAPI sunucularını başlatır. İkisi de açıksa çalışan adresi gösterir.
 
 Tarayıcıdan [localhost:5174](http://localhost:5174) adresini aç. Vite, `/api` isteklerini 8010 numaralı porttaki FastAPI sunucusuna aktarır.
 
