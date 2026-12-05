@@ -6,10 +6,11 @@ import registerArt from './auth-card-register.webp'
 import transactionsEmptyArt from './transactions-empty.webp'
 import { OverviewInsights } from './overview-insights.jsx'
 import { TransactionFilterFab } from './transaction-controls'
-import { WorkspaceProvider, accountBalance, sortedEntries, useWorkspace } from './workspace-data'
-import { OverviewBudgets, useReportMonth } from './workspace-pages'
+import { WorkspaceProvider, sortedEntries, useWorkspace } from './workspace-data'
+import { OverviewBudgets, useMonthlyReport, useReportMonth } from './workspace-pages'
 import { AdminPage } from './admin-workspace'
-import { readDefaultCategories } from './admin-api'
+import { api, errorText, jsonRequest } from './api'
+import { readEntries, readWorkspace } from './workspace-api'
 import { TransactionDialogRoute, WorkspaceDialogLink, workspaceDialogBackground } from './transaction-dialogs'
 import { AccountsPage, AccountDialogRoute } from './accounts-workspace'
 import { CategoriesPage, CategoryDialogRoute } from './categories-workspace'
@@ -45,36 +46,6 @@ const icons = {
   target: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
   shield: 'M12 3l8 4v5c0 4-4 7-8 9-4-2-8-5-8-9V7z M9 12l2 2 4-4',
 }
-const sample = [
-  { id: 5, title: 'McDonald’s', category: 'Yeme içme', cents: -32500, recordedAt: Date.UTC(2026, 10, 27, 12, 25) },
-  { id: 6, title: 'Starbucks · Kahve', category: 'Yeme içme', cents: -16800, recordedAt: Date.UTC(2026, 10, 27, 10, 5) },
-  { id: 1, title: 'Spotify Premium', category: 'Abonelik', cents: -54990, recordedAt: Date.UTC(2026, 10, 27, 9, 42) },
-  { id: 7, title: 'Uber · Yolculuk', category: 'Diğer', cents: -24250, recordedAt: Date.UTC(2026, 10, 26, 16, 30) },
-  { id: 2, title: 'Serbest çalışma ödemesi', category: 'Gelir', cents: 1425000, recordedAt: Date.UTC(2026, 10, 26, 8, 15) },
-  { id: 8, title: 'Netflix · Aylık üyelik', category: 'Abonelik', cents: -22999, recordedAt: Date.UTC(2026, 10, 25, 13, 12) },
-  { id: 3, title: 'IKEA · Ofis malzemeleri', category: 'Ofis', cents: -48900, recordedAt: Date.UTC(2026, 10, 25, 10, 22) },
-  { id: 9, title: 'Amazon · Masa düzenleyici', category: 'Ofis', cents: -41990, recordedAt: Date.UTC(2026, 10, 24, 16, 48) },
-  { id: 10, title: 'Google Play · Uygulama', category: 'Diğer', cents: -7499, recordedAt: Date.UTC(2026, 10, 24, 9, 10) },
-  { id: 11, title: 'Shell · Yakıt', category: 'Diğer', cents: -105000, recordedAt: Date.UTC(2026, 10, 23, 13, 35) },
-  { id: 4, title: 'Market alışverişi', category: 'Market', cents: -60568, recordedAt: Date.UTC(2026, 10, 23, 11, 4) },
-  ...[
-    { month: 9, income: 1290000, home: -923000, groceries: -286750, subscriptions: -47990 },
-    { month: 8, income: 1080000, home: -830000, groceries: -204580, subscriptions: -47990 },
-    { month: 7, income: 1610000, home: -1235000, groceries: -275530, subscriptions: -47990 },
-    { month: 6, income: 1360000, home: -1072000, groceries: -233870, subscriptions: -44990 },
-    { month: 5, income: 1180000, home: -890000, groceries: -245800, subscriptions: -44990 },
-  ].flatMap(({ month, income, home, groceries, subscriptions }) => [
-    { title: 'Tasarım aboneliği', category: 'Abonelik', cents: subscriptions },
-    { title: 'Market alışverişi', category: 'Market', cents: groceries },
-    { title: 'Ev giderleri', category: 'Diğer', cents: home },
-    { title: 'Serbest çalışma ödemesi', category: 'Gelir', cents: income },
-  ].map((row, index) => ({
-    ...row,
-    id: month * 10 + index,
-    recordedAt: Date.UTC(2026, month, 25 - index * 5, 10),
-  }))),
-]
-
 const merchants = [
   {
     id: 'mcdonalds',
@@ -131,32 +102,6 @@ function Mark() {
   return <span className="brand__mark" aria-hidden="true" style={{ backgroundImage: `url(${logoImage})` }} />
 }
 
-class ApiError extends Error {
-  constructor(status, message) {
-    super(message)
-    this.status = status
-  }
-}
-
-async function api(path, input, signal) {
-  if (window.location.protocol === 'file:') {
-    throw new ApiError(0, 'Bu işlem için Flams’i yerel sunucuda aç.')
-  }
-  const response = await fetch(`/api/${path}`, input === undefined ? undefined : {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-    signal,
-  })
-  const result = await response.json()
-  if (!response.ok) throw new ApiError(response.status, result.error)
-  return result
-}
-
-function errorText(error) {
-  return error instanceof ApiError ? error.message : 'Flams sunucusuna ulaşılamadı. Biraz sonra tekrar dene.'
-}
-
 function AuthField({ label, icon, name, action, ...attributes }) {
   return (
     <div className="auth-field">
@@ -188,8 +133,11 @@ export function AuthCard({ register, close, switchMode }) {
     setPending(true)
     try {
       const data = Object.fromEntries(new FormData(event.currentTarget))
-      await api(register ? 'register' : 'login', data, controller.signal)
-      if (!controller.signal.aborted) window.location.assign('?sayfa=panel')
+      const requestOptions = register ? jsonRequest('POST', data) : {
+        method: 'POST', body: new URLSearchParams({ username: data.email, password: data.password }),
+      }
+      await api(register ? 'auth/kayit' : 'auth/token', { ...requestOptions, signal: controller.signal })
+      if (!controller.signal.aborted) window.location.assign('/ozet')
     } catch (error) {
       if (controller.signal.aborted) return
       request.current = null
@@ -331,12 +279,32 @@ function TransactionWorkspace({ rows }) {
     && (!from || row.date >= from)
     && (!to || row.date <= to)
   )
-  const pageCount = Math.max(1, Math.ceil(visible.length / transactionsPerPage))
+  const [result, setResult] = useState(null)
   const selectedPage = Math.floor(visible.findIndex((row) => row.id === selection) / transactionsPerPage) + 1
   const requestedPage = Math.trunc(Number(params.get('sayfa'))) || selectedPage || 1
-  const currentPage = Math.min(Math.max(1, requestedPage), pageCount)
-  const start = (currentPage - 1) * transactionsPerPage
-  const displayed = visible.slice(start, start + transactionsPerPage)
+  const currentPage = Math.min(Math.max(1, requestedPage), Math.max(1, Math.ceil(visible.length / transactionsPerPage)))
+  const apiParams = new URLSearchParams({ sayfa: String(currentPage), boyut: String(transactionsPerPage) })
+  for (const [key, value] of Object.entries({ baslangic: from, bitis: to, hesapId: account, kategoriId: category, tur: filter === 'all' ? '' : filter, q: query })) {
+    if (value) apiParams.set(key, value)
+  }
+  const requestKey = apiParams.toString()
+  const invalidRange = Boolean(from && to && from > to)
+  useEffect(() => {
+    if (invalidRange) return
+    const request = new AbortController()
+    readEntries(new URLSearchParams(requestKey), request.signal)
+      .then((page) => setResult({ key: requestKey, data, page }))
+      .catch((error) => { if (!request.signal.aborted) setResult({ key: requestKey, data, error: errorText(error) }) })
+    return () => request.abort()
+  }, [requestKey, data, invalidRange])
+  const activeResult = result?.key === requestKey && result.data === data ? result : null
+  const page = invalidRange ? null : activeResult?.page
+  const pageCount = Math.max(1, Math.ceil((page?.total ?? 0) / transactionsPerPage))
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  const displayed = (page?.items ?? []).map((row) => byId.get(row.id) ?? {
+    ...row, category: data.categories.find((item) => item.id === row.categoryId)?.name ?? 'Kategori',
+    account: data.accounts.find((item) => item.id === row.accountId)?.name ?? 'Hesap',
+  })
   const current = displayed.find((row) => row.id === selection) ?? displayed[0]
 
   function setFilterParams(values) {
@@ -374,12 +342,12 @@ function TransactionWorkspace({ rows }) {
           <h2 id="transaction-list-title">İşlem geçmişi</h2>
           {rows.length > 0 && <WorkspaceDialogLink className="transaction-create-fab" to="/islemler/yeni"><span aria-hidden="true"><Icon name="plus" size={17} /></span>Yeni işlem</WorkspaceDialogLink>}
         </header>
-        <p className="transaction-result-status" role="status">{visible.length} işlem</p>
+        <p className="transaction-result-status" role="status">{page ? page.total + ' işlem' : !invalidRange && !activeResult?.error ? 'İşlemler yükleniyor…' : ''}</p>
         <div className="transaction-toolbar">
           <label className="transaction-search">
             <Icon name="search" size={17} />
             <input type="search" aria-label="Açıklama veya kategori ara" placeholder="Açıklama veya kategori ara"
-              value={query} onChange={(event) => setFilterParams({ q: event.target.value })} />
+              maxLength={150} value={query} onChange={(event) => setFilterParams({ q: event.target.value })} />
           </label>
           <TransactionFilterFab value={{ from, to, account, category }} accounts={data.accounts} categories={data.categories}
             onApply={(next) => setFilterParams({ baslangic: next.from, bitis: next.to, hesap: next.account, kategori: next.category })} />
@@ -390,7 +358,8 @@ function TransactionWorkspace({ rows }) {
             <button type="button" key={id} aria-pressed={filter === id} onClick={() => setFilterParams({ tur: id === 'all' ? '' : id })}>{label}</button>
           ))}
         </div>
-        {visible.length > 0 ? (
+        {activeResult?.error && !invalidRange && <p className="form-error" role="alert">{activeResult.error}</p>}
+        {displayed.length > 0 ? (
           <div className="transaction-paper">
             <ul className="transaction-rows">
               {displayed.map((row) => (
@@ -405,7 +374,7 @@ function TransactionWorkspace({ rows }) {
               ))}
             </ul>
           </div>
-        ) : <TransactionEmpty hasRecords={rows.length > 0} clearFilters={() => setFilterParams({ q: '', tur: '', baslangic: '', bitis: '', hesap: '', kategori: '' })} />}
+        ) : page && <TransactionEmpty hasRecords={rows.length > 0} clearFilters={() => setFilterParams({ q: '', tur: '', baslangic: '', bitis: '', hesap: '', kategori: '' })} />}
         {pageCount > 1 && (
           <nav className="transaction-pages" aria-label="İşlem sayfaları">
             <button type="button" disabled={currentPage === 1} onClick={() => goPage(currentPage - 1)}>Önceki</button>
@@ -450,7 +419,8 @@ function TransactionWorkspace({ rows }) {
 function OverviewPage({ rows }) {
   const { data } = useWorkspace()
   const { month, selectMonth } = useReportMonth()
-  const balance = data.accounts.reduce((sum, item) => sum + accountBalance(item, data.transactions), 0)
+  const { report, reportError } = useMonthlyReport(month)
+  const balance = data.accounts.reduce((sum, item) => sum + item.balance, 0)
 
   return (
     <>
@@ -467,15 +437,16 @@ function OverviewPage({ rows }) {
           <WorkspaceDialogLink to="/islemler/yeni"><span><Icon name="down" /></span><strong>Gider ekle</strong></WorkspaceDialogLink>
         </div>
       </div>
-      <OverviewInsights rows={rows} money={money} sample={data.sample} month={month} selectMonth={selectMonth} />
-      <OverviewBudgets month={month} />
+      <OverviewInsights rows={rows} money={money} month={month} selectMonth={selectMonth} report={report} categories={data.categories} />
+      {reportError && <p className="form-error" role="alert">{reportError}</p>}
+      <OverviewBudgets month={month} report={report} />
       <MovementList rows={rows} />
     </>
   )
 }
 
 function Panel({ account, logout, error }) {
-  const { data, storageError } = useWorkspace()
+  const { data, syncError } = useWorkspace()
   const isAdmin = account.rol === 'yonetici'
   const location = useLocation()
   const background = workspaceDialogBackground(location)
@@ -511,7 +482,7 @@ function Panel({ account, logout, error }) {
           <h1>{title}</h1>
         </header>
         {error && <p className="form-error" role="alert">{error}</p>}
-        {storageError && <p className="form-error" role="alert">Değişiklikler kaydedilemedi.</p>}
+        {syncError && <p className="form-error" role="alert">{syncError}</p>}
         <Routes location={pageLocation}>
           <Route path="/ozet" element={<OverviewPage rows={rows} />} />
           <Route path="/analiz" element={<Navigate replace to="/ozet" />} />
@@ -550,8 +521,8 @@ export function Dashboard() {
   useEffect(() => {
     let active = true
     const request = new AbortController()
-    Promise.all([api('overview'), readDefaultCategories(request.signal).catch(() => undefined)]).then(([result, defaults]) => {
-      if (active) setData({ ...result, defaults })
+    Promise.all([api('auth/ben', { signal: request.signal }), readWorkspace(request.signal)]).then(([account, workspace]) => {
+      if (active) setData({ account, workspace })
     }).catch((error) => {
       if (!active) return
       if (error.status === 401) setUnauthenticated(true)
@@ -562,7 +533,7 @@ export function Dashboard() {
 
   async function logout() {
     try {
-      await api('logout', {})
+      await api('auth/cikis', { method: 'POST' })
       window.location.replace('/')
     } catch (error) {
       setError(errorText(error))
@@ -572,8 +543,7 @@ export function Dashboard() {
   if (unauthenticated) return <Navigate replace to="/?sayfa=giris" />
   if (!data) return <main className="dashboard-loading"><p role={error ? 'alert' : 'status'}>{error || 'Bütçen yükleniyor…'}</p>{error && <Link to="/">Ana sayfaya dön</Link>}</main>
 
-  const isSample = data.transactions.length === 0
-  return <WorkspaceProvider key={data.account.id} id={data.account.id} source={isSample ? sample : data.transactions} sample={isSample} defaults={data.defaults}>
+  return <WorkspaceProvider key={data.account.id} initial={data.workspace}>
     <Panel account={data.account} logout={logout} error={error} />
   </WorkspaceProvider>
 }

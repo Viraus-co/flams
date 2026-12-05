@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { FilterFab } from './transaction-controls'
 import { WorkspaceDialog, WorkspaceDialogLink, workspaceDialogBackground, type DialogAction } from './transaction-dialogs'
-import { accountBalance, accountTypes, money, parseMoney, toInputMoney, useWorkspace, type Account, type AccountType } from './workspace-data'
+import { accountTypes, money, parseMoney, toInputMoney, useWorkspace, type Account, type AccountType } from './workspace-data'
 import './accounts-workspace.css'
 
 const objectFiles = import.meta.glob<string>('./account-objects/*.webp', { eager: true, import: 'default', query: '?url' })
@@ -58,7 +58,7 @@ function AccountDetail({ account, returnToList }: { account: Account; returnToLi
         <div className="account-detail__hero">
           <div>
             <span className="account-detail__type">{accountTypes[account.type]}</span><h3>{account.name}</h3>
-            <p>Güncel bakiye</p><strong>{money(accountBalance(account, data.transactions))}</strong>
+            <p>Güncel bakiye</p><strong>{money(account.balance)}</strong>
           </div>
           <AccountObject type={account.type} />
         </div>
@@ -133,7 +133,7 @@ export function AccountsPage() {
                 <button type="button" className="transaction-row account-row" aria-pressed={account.id === item.id} aria-controls="account-detail" onClick={() => select(item.id)}>
                   <span className={`account-row__art account-row__art--${item.type}`}><AccountObject type={item.type} /></span>
                   <span className="transaction-row__copy"><strong>{item.name}</strong><small>{accountTypes[item.type]}</small></span>
-                  <span className="transaction-row__amount">{money(accountBalance(item, data.transactions))}</span>
+                  <span className="transaction-row__amount">{money(item.balance)}</span>
                 </button>
               </li>
             ))}
@@ -157,12 +157,12 @@ export function AccountsPage() {
   )
 }
 
-function AccountEditor({ account, type, onType, close, onSave }: { account?: Account; type: AccountType; onType: (type: AccountType) => void; close: () => void; onSave: (account: Account) => void }) {
+function AccountEditor({ account, type, onType, close, onSave }: { account?: Account; type: AccountType; onType: (type: AccountType) => void; close: () => void; onSave: (account: Omit<Account, 'id' | 'balance'>) => Promise<void> }) {
   const [name, setName] = useState(account?.name ?? '')
   const [opening, setOpening] = useState(account ? toInputMoney(account.opening) : '')
   const [error, setError] = useState('')
   const committed = useRef(false)
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (committed.current) return
     const cents = parseMoney(opening || '0', true)
@@ -171,7 +171,13 @@ function AccountEditor({ account, type, onType, close, onSave }: { account?: Acc
       return
     }
     committed.current = true
-    onSave({ id: account?.id ?? crypto.randomUUID(), name: name.trim(), type, opening: cents })
+    try {
+      await onSave({ name: name.trim(), type, opening: cents })
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Hesap kaydedilemedi.')
+    } finally {
+      committed.current = false
+    }
   }
 
   return <form className="workspace-form entry-editor account-editor" onSubmit={submit}>
@@ -189,7 +195,8 @@ function AccountEditor({ account, type, onType, close, onSave }: { account?: Acc
 }
 
 export function AccountDialogRoute({ action }: { action: DialogAction }) {
-  const { data, update } = useWorkspace()
+  const { data, save: saveRecord, remove: removeRecord } = useWorkspace()
+  const [removeError, setRemoveError] = useState('')
   const { id } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -211,13 +218,18 @@ export function AccountDialogRoute({ action }: { action: DialogAction }) {
     if (background && location.state?.background === background) navigate(-1)
     else navigate({ pathname: '/hesaplar', search: account ? `?hesap=${encodeURIComponent(account.id)}` : '' }, { replace: true })
   }
-  function save(record: Account) {
-    update((current) => ({ ...current, accounts: account ? current.accounts.map((item) => item.id === record.id ? record : item) : [...current.accounts, record] }))
-    navigate(`/hesaplar?hesap=${encodeURIComponent(record.id)}`, { replace: true })
+  async function save(record: Omit<Account, 'id' | 'balance'>) {
+    const result = await saveRecord<Account>('hesaplar', record, account?.id)
+    navigate('/hesaplar?hesap=' + encodeURIComponent(result.id), { replace: true })
   }
-  function remove() {
+  async function remove() {
     if (!account) return
-    update((current) => ({ ...current, accounts: current.accounts.filter((item) => item.id !== account.id), transactions: current.transactions.filter((row) => row.accountId !== account.id) }))
+    try {
+      await removeRecord('hesaplar', account.id)
+    } catch (failure) {
+      setRemoveError(failure instanceof Error ? failure.message : 'Hesap silinemedi.')
+      return
+    }
     const next = new URLSearchParams(background?.search)
     if (next.get('hesap') === account.id) next.delete('hesap')
     navigate({ pathname: '/hesaplar', search: next.toString() }, { replace: true })
@@ -228,7 +240,8 @@ export function AccountDialogRoute({ action }: { action: DialogAction }) {
     {missing ? <footer className="entry-dialog__actions"><button className="account-primary" onClick={close}>Hesaplara dön</button></footer>
       : action === 'remove' && account ? (
         <>
-          <div className="entry-delete-summary"><strong>{account.name}</strong><b>{money(accountBalance(account, data.transactions))}</b><small>{accountTypes[account.type]}</small></div>
+          {removeError && <p className="form-error" role="alert">{removeError}</p>}
+          <div className="entry-delete-summary"><strong>{account.name}</strong><b>{money(account.balance)}</b><small>{accountTypes[account.type]}</small></div>
           <footer className="entry-dialog__actions"><button type="button" className="workspace-secondary" onClick={close}>Vazgeç</button><button type="button" className="entry-dialog__danger" onClick={remove}>Hesabı sil</button></footer>
         </>
       ) : <AccountEditor account={account} type={type} onType={setType} close={close} onSave={save} />}

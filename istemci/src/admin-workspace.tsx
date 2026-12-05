@@ -22,7 +22,7 @@ function AdminSummary({ categories }: { categories: Category[] }) {
   useEffect(() => {
     const request = new AbortController()
     readAdminSummary(request.signal)
-      .then((summary) => setUserCount(summary.kullanici_sayisi))
+      .then((summary) => setUserCount(summary.userCount))
       .catch(() => { if (!request.signal.aborted) setFailed(true) })
     return () => request.abort()
   }, [])

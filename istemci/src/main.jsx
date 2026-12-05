@@ -279,7 +279,8 @@ function FlamsHome() {
 
 function HomeRoute() {
   const { search } = useLocation()
-  return new URLSearchParams(search).get('sayfa') === 'panel' ? <Navigate replace to="/ozet" /> : <FlamsHome />
+  const mode = new URLSearchParams(search).get('sayfa')
+  return mode === 'giris' || mode === 'kayit' ? <FlamsHome /> : <Dashboard />
 }
 
 createRoot(document.getElementById('root')).render(window.location.protocol === 'file:' ? <FlamsHome /> : (

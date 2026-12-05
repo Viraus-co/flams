@@ -7,9 +7,9 @@ function monthKey(date) {
   return date.getFullYear() * 12 + date.getMonth()
 }
 
-function summarizeMonths(rows, sample, activeKey) {
+function summarizeMonths(rows, activeKey) {
   const latest = rows.length ? new Date(rows[0].recordedAt) : new Date()
-  const recentKey = monthKey(sample ? latest : new Date(Math.max(latest.getTime(), Date.now())))
+  const recentKey = monthKey(new Date(Math.max(latest.getTime(), Date.now())))
   const endKey = activeKey >= recentKey - 5 && activeKey <= recentKey ? recentKey : activeKey
   const months = Array.from({ length: 6 }, (_, index) => {
     const key = endKey - 5 + index
@@ -19,7 +19,8 @@ function summarizeMonths(rows, sample, activeKey) {
   })
   const byKey = new Map(months.map((month) => [month.key, month]))
   for (const row of rows) {
-    const month = byKey.get(monthKey(new Date(row.recordedAt)))
+    const [year, monthNumber] = row.date.split('-').map(Number)
+    const month = byKey.get(year * 12 + monthNumber - 1)
     if (!month) continue
     if (row.cents >= 0) {
       month.income += row.cents
@@ -75,11 +76,15 @@ function SpendingBreakdown({ month, money }) {
   )
 }
 
-export function OverviewInsights({ rows, money, sample, month, selectMonth }) {
+export function OverviewInsights({ rows, money, month, selectMonth, report, categories }) {
   const [year, number] = month.split('-').map(Number)
   const activeKey = year * 12 + number - 1
-  const months = summarizeMonths(rows, sample, activeKey)
-  const active = months.find((item) => item.key === activeKey) ?? months.at(-1)
+  const months = summarizeMonths(rows, activeKey)
+  const selected = months.find((item) => item.key === activeKey) ?? months.at(-1)
+  const active = report ? {
+    ...selected, income: report.income, spending: report.expense,
+    categories: new Map(Object.entries(report.spending).map(([id, cents]) => [categories.find((item) => item.id === id)?.name ?? id, cents])),
+  } : selected
   const step = tickSize(months)
   const axis = [step * 3, step * 2, step, 0]
 
@@ -117,7 +122,7 @@ export function OverviewInsights({ rows, money, sample, month, selectMonth }) {
         <dl className="overview-cashflow__totals" aria-live="polite">
           <div><dt>Gelir</dt><dd>{money.format(active.income / 100)}</dd></div>
           <div><dt>Gider</dt><dd>{money.format(active.spending / 100)}</dd></div>
-          <div><dt>Net</dt><dd>{money.format((active.income - active.spending) / 100)}</dd></div>
+          <div><dt>Net</dt><dd>{money.format((report?.net ?? active.income - active.spending) / 100)}</dd></div>
         </dl>
       </section>
       <SpendingBreakdown month={active} money={money} />

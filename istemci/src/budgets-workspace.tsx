@@ -211,7 +211,7 @@ export function BudgetsPage() {
 }
 
 function BudgetEditor({ budget, month: initialMonth, categoryId, selectCategory, close, save }: {
-  budget?: Budget; month: string; categoryId: string; selectCategory: (id: string) => void; close: () => void; save: (record: Budget) => void
+  budget?: Budget; month: string; categoryId: string; selectCategory: (id: string) => void; close: () => void; save: (record: Omit<Budget, 'id'>) => Promise<void>
 }) {
   const { data } = useWorkspace()
   const [month, setMonth] = useState(budget?.month ?? initialMonth)
@@ -220,7 +220,7 @@ function BudgetEditor({ budget, month: initialMonth, categoryId, selectCategory,
   const committed = useRef(false)
   const categories = data.categories.filter((item) => item.kind === 'expense')
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (committed.current) return
     const limit = parseMoney(amount)
@@ -233,7 +233,13 @@ function BudgetEditor({ budget, month: initialMonth, categoryId, selectCategory,
       return
     }
     committed.current = true
-    save({ id: budget?.id ?? crypto.randomUUID(), categoryId, month, limit })
+    try {
+      await save({ categoryId, month, limit })
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Bütçe kaydedilemedi.')
+    } finally {
+      committed.current = false
+    }
   }
 
   return <>
@@ -249,7 +255,8 @@ function BudgetEditor({ budget, month: initialMonth, categoryId, selectCategory,
 }
 
 export function BudgetDialogRoute({ action }: { action: DialogAction }) {
-  const { data, update } = useWorkspace()
+  const { data, save: saveRecord, remove: removeRecord } = useWorkspace()
+  const [removeError, setRemoveError] = useState('')
   const { month } = useReportMonth()
   const { id } = useParams()
   const location = useLocation()
@@ -273,17 +280,20 @@ export function BudgetDialogRoute({ action }: { action: DialogAction }) {
     if (background && location.state?.background === background) navigate(-1)
     else navigate(selectionUrl(budget?.month ?? month, budget?.id), { replace: true })
   }
-  function save(record: Budget) {
-    update((current) => ({
-      ...current,
-      budgets: budget ? current.budgets.map((item) => item.id === record.id ? record : item) : [...current.budgets, record],
-    }))
-    navigate(selectionUrl(record.month, record.id), { replace: true })
+  async function save(record: Omit<Budget, 'id'>) {
+    const result = await saveRecord<Budget>('butceler', record, budget?.id)
+    navigate(selectionUrl(result.month, result.id), { replace: true })
   }
-  function remove() {
+  async function remove() {
     if (!budget || dismissed.current) return
     dismissed.current = true
-    update((current) => ({ ...current, budgets: current.budgets.filter((item) => item.id !== budget.id) }))
+    try {
+      await removeRecord('butceler', budget.id)
+    } catch (failure) {
+      dismissed.current = false
+      setRemoveError(failure instanceof Error ? failure.message : 'Bütçe silinemedi.')
+      return
+    }
     const next = new URLSearchParams(background?.search)
     next.set('ay', budget.month)
     if (next.get('butce') === budget.id) next.delete('butce')
@@ -295,6 +305,7 @@ export function BudgetDialogRoute({ action }: { action: DialogAction }) {
     close={close} artUrl={budgetArt(categoryId)} artStyle="object">
     {missing ? <footer className="entry-dialog__actions"><button type="button" className="account-primary" onClick={close}>Bütçelere dön</button></footer>
       : action === 'remove' && budget ? <>
+        {removeError && <p className="form-error" role="alert">{removeError}</p>}
         <div className="entry-delete-summary"><strong>{category}</strong><b>{money(budget.limit)}</b><small>{monthName(budget.month)}</small></div>
         <footer className="entry-dialog__actions"><button type="button" className="workspace-secondary" onClick={close}>Vazgeç</button><button type="button" className="entry-dialog__danger" onClick={remove}>Bütçeyi sil</button></footer>
       </> : <BudgetEditor key={budget?.id ?? 'new'} budget={budget} month={month} categoryId={categoryId}

@@ -171,7 +171,7 @@ export function CategoriesPage() {
 }
 
 export function CategoryDialogRoute({ action }: { action: DialogAction }) {
-  const { data, update } = useWorkspace()
+  const { data, save: saveRecord, remove: removeRecord } = useWorkspace()
   const { id } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -201,7 +201,7 @@ export function CategoryDialogRoute({ action }: { action: DialogAction }) {
     else navigate({ pathname: '/kategoriler', search: background?.search ?? '' }, { replace: true })
   }
 
-  function save(event: FormEvent<HTMLFormElement>) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (finished.current || blocked) return
     const value = name.trim()
@@ -211,15 +211,25 @@ export function CategoryDialogRoute({ action }: { action: DialogAction }) {
       return setError('Bu türde aynı adlı kategori var.')
     }
     finished.current = true
-    const record = { ...category, id: category?.id ?? crypto.randomUUID(), name: value, kind: nextKind }
-    update((current) => ({ ...current, categories: category ? current.categories.map((item) => item.id === record.id ? record : item) : [...current.categories, record] }))
-    navigate(`/kategoriler?kategori=${encodeURIComponent(record.id)}`, { replace: true })
+    try {
+      const record = await saveRecord<Category>('kategoriler', { name: value, kind: nextKind }, category?.id)
+      navigate('/kategoriler?kategori=' + encodeURIComponent(record.id), { replace: true })
+    } catch (failure) {
+      finished.current = false
+      setError(failure instanceof Error ? failure.message : 'Kategori kaydedilemedi.')
+    }
   }
 
-  function remove() {
+  async function remove() {
     if (finished.current || !category || blocked) return
     finished.current = true
-    update((current) => ({ ...current, categories: current.categories.filter((item) => item.id !== category.id) }))
+    try {
+      await removeRecord('kategoriler', category.id)
+    } catch (failure) {
+      finished.current = false
+      setError(failure instanceof Error ? failure.message : 'Kategori silinemedi.')
+      return
+    }
     const query = new URLSearchParams(background?.search)
     if (query.get('kategori') === category.id) query.delete('kategori')
     navigate({ pathname: '/kategoriler', search: query.toString() }, { replace: true })
@@ -229,6 +239,7 @@ export function CategoryDialogRoute({ action }: { action: DialogAction }) {
     <WorkspaceDialog action={action} title={title} description={description} close={close} artStyle="object" artUrl={categoryArt[kind]}>
       {blocked ? <footer className="entry-dialog__actions"><button className="account-primary" onClick={close}>Kategorilere dön</button></footer> :
         action === 'remove' && category ? <>
+          {error && <p className="form-error" role="alert">{error}</p>}
           <div className="entry-delete-summary"><strong>{category.name}</strong><small>{labels[category.kind]}</small></div>
           <footer className="entry-dialog__actions"><button type="button" className="workspace-secondary" onClick={close}>Vazgeç</button><button type="button" className="entry-dialog__danger" onClick={remove}>Kategoriyi sil</button></footer>
         </> : <form className="workspace-form entry-editor category-editor" onSubmit={save}>

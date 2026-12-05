@@ -74,7 +74,7 @@ export function WorkspaceDialog({ action, title, description, close, children, a
 function EntryEditor({ entry, kind: initialKind, close, onSave }: {
   entry?: LedgerEntry; kind: Direction; close: () => void; onSave: (id: string) => void
 }) {
-  const { data, update } = useWorkspace()
+  const { data, save } = useWorkspace()
   const [kind, setKind] = useState<Direction>(entry ? entry.cents > 0 ? 'income' : 'expense' : initialKind)
   const [accountId, setAccount] = useState(entry?.accountId ?? data.accounts[0]?.id ?? '')
   const [categoryId, setCategory] = useState(entry?.categoryId ?? '')
@@ -84,7 +84,7 @@ function EntryEditor({ entry, kind: initialKind, close, onSave }: {
   const [error, setError] = useState('')
   const committed = useRef(false)
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (committed.current) return
     const cents = parseMoney(amount)
@@ -99,9 +99,17 @@ function EntryEditor({ entry, kind: initialKind, close, onSave }: {
       return
     }
     committed.current = true
-    const row = { id: entry?.id ?? crypto.randomUUID(), title: title.trim(), accountId, categoryId, cents: kind === 'income' ? cents : -cents, date, recordedAt, hasTime: entry?.date === date && entry.hasTime !== false }
-    update((current) => ({ ...current, transactions: entry ? current.transactions.map((item) => item.id === entry.id ? row : item) : [row, ...current.transactions] }))
-    onSave(row.id)
+    try {
+      const row = await save<LedgerEntry>('islemler', {
+        title: title.trim(), accountId, categoryId, amount: cents, date, recordedAt,
+        hasTime: entry?.date === date && entry.hasTime,
+      }, entry?.id)
+      onSave(row.id)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'İşlem kaydedilemedi.')
+    } finally {
+      committed.current = false
+    }
   }
 
   return (
@@ -132,7 +140,8 @@ function EntryEditor({ entry, kind: initialKind, close, onSave }: {
 }
 
 export function TransactionDialogRoute({ action }: { action: DialogAction }) {
-  const { data, update } = useWorkspace()
+  const { data, remove: removeRecord } = useWorkspace()
+  const [removeError, setRemoveError] = useState('')
   const { id } = useParams()
   const [params] = useSearchParams()
   const location = useLocation()
@@ -153,9 +162,14 @@ export function TransactionDialogRoute({ action }: { action: DialogAction }) {
     navigate(`/islemler?islem=${encodeURIComponent(id)}`, { replace: true, preventScrollReset: true })
   }
 
-  function remove() {
+  async function remove() {
     if (!entry) return
-    update((current) => ({ ...current, transactions: current.transactions.filter((row) => row.id !== entry.id) }))
+    try {
+      await removeRecord('islemler', entry.id)
+    } catch (failure) {
+      setRemoveError(failure instanceof Error ? failure.message : 'İşlem silinemedi.')
+      return
+    }
     const next = new URLSearchParams(background?.search)
     if (next.get('islem') === entry.id) next.delete('islem')
     navigate({ pathname: '/islemler', search: next.toString() }, { replace: true, preventScrollReset: true })
@@ -171,6 +185,7 @@ export function TransactionDialogRoute({ action }: { action: DialogAction }) {
         : action === 'remove' && entry ? (
           <>
             <div className="entry-delete-summary">
+              {removeError && <p className="form-error" role="alert">{removeError}</p>}
               <strong>{entry.title}</strong>
               <b>{entry.cents > 0 ? '+' : ''}{money(entry.cents)}</b>
               <small>{data.accounts.find((account) => account.id === entry.accountId)?.name ?? 'Hesap'} · {day.format(entry.recordedAt)}</small>
