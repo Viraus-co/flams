@@ -1,0 +1,149 @@
+.transaction-toolbar {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+  margin-top: 16px;
+}
+
+.transaction-toolbar .transaction-search { margin: 0; }
+
+.transaction-filter-fab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  min-height: 43px;
+  padding: 0 11px;
+  border: 1px solid #edcdbb;
+  border-radius: 11px;
+  background: #f7e5db;
+  color: #732f22;
+  box-shadow: 0 2px 4px #5a28150b;
+  font-size: 13px;
+  font-weight: 750;
+  white-space: nowrap;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.transaction-filter-fab:hover { background: #f2d8ca; }
+.transaction-filter-fab[aria-expanded="true"] { background: #6e2d23; color: #fff7ef; border-color: #6e2d23; }
+.transaction-filter-fab b { border-radius: 100px; padding: 2px 5px; background: #873b2a; color: #fff9f3; font-size: 10px; }
+.transaction-filter-fab[aria-expanded="true"] b { background: #fff9f3; color: #743022; }
+
+.transaction-list:has(.transaction-filter-panel) { z-index: 3; }
+
+.transaction-filter-panel {
+  --filter-offset: -7px;
+  position: absolute;
+  z-index: 4;
+  inset: calc(100% + 8px) 0 auto auto;
+  width: min(100%, 380px);
+  max-height: min(67vh, 540px);
+  max-height: min(67dvh, 540px);
+  overflow: hidden;
+  border: 1px solid #e7ccbc;
+  border-radius: 15px;
+  background: #fffaf4;
+  box-shadow: 0 17px 38px #502c2040, 0 2px 7px #502c2012;
+  transform-origin: top right;
+  animation: transaction-filter-reveal 170ms cubic-bezier(.22, .8, .28, 1) both;
+}
+
+.transaction-filter-panel--above { --filter-offset: 7px; inset: auto 0 calc(100% + 8px) auto; transform-origin: bottom right; }
+
+@keyframes transaction-filter-reveal {
+  from { opacity: 0; transform: translateY(var(--filter-offset)) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.transaction-filter-panel form { display: flex; flex-direction: column; max-height: inherit; }
+.transaction-filter-panel header, .transaction-filter-panel footer { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 7px; padding: 11px 13px; }
+.transaction-filter-panel header h3 { margin: 0; color: #422821; font-size: 17px; letter-spacing: -.035em; }
+.transaction-filter-body { display: grid; gap: 10px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 1px 13px 11px; }
+.transaction-filter-panel footer { border-top: 1px solid #efdfd2; }
+.transaction-filter-panel footer .account-primary { min-height: 36px; padding: 5px 10px; font-size: 13px; }
+.transaction-filter-close, .transaction-filter-clear, .flams-calendar__actions button {
+  border: 1px solid #ebd9cd;
+  border-radius: 8px;
+  background: #fff8ef;
+  color: #713e2e;
+  font-size: 12px;
+  font-weight: 650;
+}
+.transaction-filter-close { display: grid; width: 32px; height: 32px; place-items: center; padding: 0; }
+.transaction-filter-clear, .flams-calendar__actions button { min-height: 32px; padding-inline: 8px; }
+.transaction-filter-close:hover, .transaction-filter-clear:hover, .flams-calendar__actions button:hover:not(:disabled) { background: #f5e5d8; }
+
+.transaction-filter-dates, .transaction-filter-selects { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.transaction-filter-selects label, .flams-date-field > label { display: grid; gap: 5px; color: #4c3931; font-size: 12px; font-weight: 650; }
+
+.transaction-filter-selects select, .flams-date-trigger {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  min-height: 39px;
+  padding: 6px;
+  border: 1px solid #eadacc;
+  border-radius: 8px;
+  background: #fcf4ec;
+  color: #432b23;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+.flams-date-field { display: grid; align-content: start; gap: 5px; min-width: 0; }
+.flams-date-trigger { display: flex; gap: 5px; align-items: center; }
+.flams-date-trigger svg { flex: none; color: #964c31; }
+.flams-date-trigger span { min-width: 0; overflow-wrap: anywhere; }
+.flams-date-trigger:hover, .flams-date-trigger[aria-expanded="true"] { border-color: #d49a7f; background: #f8e7db; }
+.flams-standalone-date { position: relative; min-width: 0; }
+.flams-standalone-date > .flams-calendar {
+  position: absolute;
+  z-index: 4;
+  inset: calc(100% + 6px) 0 auto auto;
+  width: min(290px, calc(100vw - 54px));
+  box-shadow: 0 12px 30px #502c2035;
+}
+
+.flams-calendar { min-width: 0; padding: 7px; border: 1px solid #ead7c8; border-radius: 11px; background: #fff8f1; }
+.flams-calendar__heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; color: #653422; font-size: 13px; }
+.flams-calendar__heading button, .flams-calendar__days button {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 29px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #514036;
+  font-size: 12px;
+  font-weight: 650;
+}
+.flams-calendar__heading button { width: 32px; }
+.flams-calendar__heading button:hover, .flams-calendar__days button:hover { background: #f4e2d5; }
+.flams-calendar__days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; margin-top: 4px; text-align: center; }
+.flams-calendar__weekday { padding: 4px 0 2px; color: #795d4e; font-size: 10px; font-weight: 700; }
+.flams-calendar__days button[aria-current="date"] { border-color: #e5aa8e; }
+.flams-calendar__days button[aria-pressed="true"] { background: #803c2d; color: #fffaf4; }
+.flams-calendar__days button:focus-visible { outline-offset: 0; }
+.flams-calendar__actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.flams-calendar__actions button:disabled { opacity: .45; cursor: default; }
+
+@media (max-width: 380px) {
+  .transaction-toolbar { gap: 6px; }
+  .transaction-filter-fab { padding-inline: 7px; gap: 4px; font-size: 12px; }
+  .transaction-filter-panel header, .transaction-filter-panel footer { padding-inline: 9px; }
+  .transaction-filter-body { padding-inline: 9px; gap: 8px; }
+  .transaction-filter-dates, .transaction-filter-selects { gap: 5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .transaction-filter-fab { transition: none; }
+  .transaction-filter-panel { animation: none; }
+}

@@ -1,0 +1,126 @@
+const monthName = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric' })
+const monthShort = new Intl.DateTimeFormat('tr-TR', { month: 'short' })
+const compactMoney = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', notation: 'compact', maximumFractionDigits: 1 })
+const categoryColors = { Abonelik: '#b84935', Market: '#ec943f', 'Yeme içme': '#d65e55', Ofis: '#7d3a43', Gelir: '#23806c', Diğer: '#a67846' }
+
+function monthKey(date) {
+  return date.getFullYear() * 12 + date.getMonth()
+}
+
+function summarizeMonths(rows, sample, activeKey) {
+  const latest = rows.length ? new Date(rows[0].recordedAt) : new Date()
+  const recentKey = monthKey(sample ? latest : new Date(Math.max(latest.getTime(), Date.now())))
+  const endKey = activeKey >= recentKey - 5 && activeKey <= recentKey ? recentKey : activeKey
+  const months = Array.from({ length: 6 }, (_, index) => {
+    const key = endKey - 5 + index
+    const date = new Date(0)
+    date.setFullYear(Math.floor(key / 12), key % 12, 1)
+    return { date, key, value: `${String(date.getFullYear()).padStart(4, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}`, income: 0, spending: 0, categories: new Map() }
+  })
+  const byKey = new Map(months.map((month) => [month.key, month]))
+  for (const row of rows) {
+    const month = byKey.get(monthKey(new Date(row.recordedAt)))
+    if (!month) continue
+    if (row.cents >= 0) {
+      month.income += row.cents
+    } else {
+      month.spending -= row.cents
+      month.categories.set(row.category, (month.categories.get(row.category) ?? 0) - row.cents)
+    }
+  }
+  return months
+}
+
+function tickSize(months) {
+  const third = Math.max(300, ...months.flatMap(({ income, spending }) => [income, spending])) / 3
+  const magnitude = 10 ** Math.floor(Math.log10(third))
+  return Math.ceil(third / magnitude) * magnitude
+}
+
+function SpendingBreakdown({ month, money }) {
+  let turn = 0
+  const entries = Array.from(month.categories)
+    .sort((left, right) => right[1] - left[1])
+    .map(([category, cents]) => {
+      const from = turn
+      turn += cents / month.spending
+      const color = categoryColors[category] ?? categoryColors.Diğer
+      return { category, cents, color, from, to: Math.min(turn, 1) }
+    })
+  const stops = entries.map(({ color, from, to }) => `${color} ${from}turn ${to}turn`).join(', ')
+
+  return (
+    <section className="movements overview-card overview-breakdown" aria-labelledby="overview-breakdown-title">
+      <header className="overview-card__header">
+        <h2 id="overview-breakdown-title">Kategoriye göre harcama</h2>
+        <span className="overview-period">{monthName.format(month.date)}</span>
+      </header>
+      <div className="overview-breakdown__body" aria-live="polite">
+        <div className="overview-ring">
+          <div className="overview-ring__track" aria-hidden="true" style={stops ? { background: `conic-gradient(${stops})` } : undefined} />
+          <div className="overview-ring__label"><span>Toplam gider</span><strong>{money.format(month.spending / 100)}</strong></div>
+        </div>
+        {entries.length ? (
+          <ul className="overview-categories">
+            {entries.map(({ category, cents, color }) => (
+              <li key={category}>
+                <span className="overview-dot" style={{ background: color }} aria-hidden="true" />
+                <span>{category}</span><strong>{money.format(cents / 100)}</strong>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="overview-empty">Bu ay için gider kaydı yok.</p>}
+      </div>
+    </section>
+  )
+}
+
+export function OverviewInsights({ rows, money, sample, month, selectMonth }) {
+  const [year, number] = month.split('-').map(Number)
+  const activeKey = year * 12 + number - 1
+  const months = summarizeMonths(rows, sample, activeKey)
+  const active = months.find((item) => item.key === activeKey) ?? months.at(-1)
+  const step = tickSize(months)
+  const axis = [step * 3, step * 2, step, 0]
+
+  return (
+    <div className="overview-insights">
+      <section className="movements overview-card overview-cashflow" aria-labelledby="overview-cashflow-title">
+        <header className="overview-card__header">
+          <div><h2 id="overview-cashflow-title">Aylık nakit akışı</h2><p>6 aylık gelir ve gider karşılaştırması</p></div>
+          <div className="overview-cashflow__controls">
+            <label className="workspace-month-input"><span className="overview-month-label">Rapor ayı</span><input type="month" value={month} onChange={(event) => selectMonth(event.target.value)} /></label>
+            <div className="overview-legend" aria-hidden="true">
+              <span><i className="overview-dot overview-dot--income" />Gelir</span>
+              <span><i className="overview-dot overview-dot--expense" />Gider</span>
+            </div>
+          </div>
+        </header>
+        <div className="overview-chart">
+          <div className="overview-chart__axis" aria-hidden="true">
+            {axis.map((tick) => <span key={tick}>{compactMoney.format(tick / 100)}</span>)}
+          </div>
+          <div className="overview-chart__plot" role="group" aria-label="Harcama dağılımını görmek için ay seç">
+            {months.map((month) => (
+              <button key={month.key} className="overview-chart__month" aria-pressed={active.key === month.key}
+                aria-label={`${monthName.format(month.date)}, gelir ${money.format(month.income / 100)}, gider ${money.format(month.spending / 100)}`}
+                onClick={() => selectMonth(month.value)}>
+                <span className="overview-chart__bars" aria-hidden="true">
+                  <i style={{ height: `${month.income / axis[0] * 100}%` }} />
+                  <i style={{ height: `${month.spending / axis[0] * 100}%` }} />
+                </span>
+                <span className="overview-chart__label" aria-hidden="true">{monthShort.format(month.date)}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <dl className="overview-cashflow__totals" aria-live="polite">
+          <div><dt>Gelir</dt><dd>{money.format(active.income / 100)}</dd></div>
+          <div><dt>Gider</dt><dd>{money.format(active.spending / 100)}</dd></div>
+          <div><dt>Net</dt><dd>{money.format((active.income - active.spending) / 100)}</dd></div>
+        </dl>
+      </section>
+      <SpendingBreakdown month={active} money={money} />
+    </div>
+  )
+}

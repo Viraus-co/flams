@@ -1,0 +1,24 @@
+.category-art--income { background: #e8efe4; color: #39634f; }
+.category-art--expense { background: #f5e4dc; color: #92442e; }
+.category-paper--income { --account-paper-tint: #e2edde; }
+.category-paper--expense { --account-paper-tint: #f7e1d7; }
+
+.category-icon { display: inline-grid; place-items: center; flex: none; width: 39px; aspect-ratio: 1; border-radius: 10px; }
+.category-icon svg { width: 55%; }
+.category-list .transaction-rows:has(> li:nth-child(3)) { grid-auto-rows: minmax(min-content, 1fr); align-content: stretch; }
+#category-detail-title { scroll-margin-top: 65px; }
+.category-row__source { color: #785e51; font-size: 11px; font-weight: 650; }
+.category-detail .account-detail__facts { grid-auto-columns: minmax(0, 1fr); grid-template-columns: none; grid-auto-flow: column; }
+
+.category-editor .account-type-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.category-editor .account-type-option { gap: 3px; }
+.category-editor .account-type-options:disabled .account-type-option { cursor: default; }
+.category-filter-option { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.category-filter-option .category-art { width: 30px; }
+.category-empty__icons { display: flex; justify-content: center; gap: 10px; }
+.category-empty__icons .category-icon { width: 56px; border-radius: 14px; }
+
+@media (max-width: 380px) {
+  .category-row__source { font-size: 10px; }
+  .category-row .category-icon { width: 34px; }
+}
