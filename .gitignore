@@ -1,3 +1,14 @@
 node_modules/
 dist/
 .flams-data/
+.venv/
+.python-deps/
+__pycache__/
+.pytest_cache/
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
