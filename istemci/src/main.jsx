@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import heroImage from './hero.webp'
 import logoImage from './flams-logo.png'
 import budgetImage from './budget.webp'
 import './style.css'
 import { AuthCard, Dashboard } from './account.jsx'
+import { api } from './api'
 
 const features = [
   {
@@ -117,7 +118,7 @@ function SpendingBreakdown() {
   )
 }
 
-function Landing({ openAuth }) {
+function Landing({ openAuth, account, goDashboard }) {
   return (
     <main className="page" id="baslangic">
       <div className="frame">
@@ -132,17 +133,29 @@ function Landing({ openAuth }) {
               <a href="#analiz">Analiz</a>
             </nav>
             <div className="hero-auth">
-              <a className="hero-auth__sign-in" href="?sayfa=giris" onClick={openAuth}>Giriş yap</a>
-              <a className="hero-auth__sign-up" href="?sayfa=kayit" onClick={openAuth}>Kayıt ol</a>
+              {account ? (
+                <a className="hero-auth__sign-up" href="/ozet" onClick={goDashboard}>Panele git</a>
+              ) : (
+                <>
+                  <a className="hero-auth__sign-in" href="?sayfa=giris" onClick={openAuth}>Giriş yap</a>
+                  <a className="hero-auth__sign-up" href="?sayfa=kayit" onClick={openAuth}>Kayıt ol</a>
+                </>
+              )}
             </div>
           </header>
           <div className="hero__content">
             <p className="hero__eyebrow"><span aria-hidden="true"></span>Kişisel bütçe takibi</p>
             <h1 id="hero-title">Paranı tanı.<br />Bütçeni yönet.</h1>
             <p className="hero__description">Gelirini ve harcamalarını tek yerden takip et. Paran nereye gidiyor, her ay net bir şekilde gör.</p>
-            <a className="hero__button" href="#ozellikler">
-              Özellikleri keşfet <span aria-hidden="true">↗</span>
-            </a>
+            {account ? (
+              <a className="hero__button" href="/ozet" onClick={goDashboard}>
+                Panele git <span aria-hidden="true">↗</span>
+              </a>
+            ) : (
+              <a className="hero__button" href="#ozellikler">
+                Özellikleri keşfet <span aria-hidden="true">↗</span>
+              </a>
+            )}
           </div>
         </section>
       </div>
@@ -172,12 +185,18 @@ function Landing({ openAuth }) {
       </section>
       <section className="closing" aria-labelledby="closing-title">
         <div>
-          <h2 id="closing-title">Bütçeni takip etmeye başla.</h2>
-          <p>Gelirini ve harcamalarını kendi Flams hesabında kaydet.</p>
+          <h2 id="closing-title">{account ? 'Bütçen seni bekliyor.' : 'Bütçeni takip etmeye başla.'}</h2>
+          <p>{account ? `${account.name} hesabıyla oturumun açık.` : 'Gelirini ve harcamalarını kendi Flams hesabında kaydet.'}</p>
         </div>
         <div className="closing-auth">
-          <a className="hero-auth__sign-in" href="?sayfa=giris" onClick={openAuth}>Giriş yap</a>
-          <a className="hero__button closing__button" href="?sayfa=kayit" onClick={openAuth}>Kayıt ol <span aria-hidden="true">↗</span></a>
+          {account ? (
+            <a className="hero__button closing__button" href="/ozet" onClick={goDashboard}>Panele git <span aria-hidden="true">↗</span></a>
+          ) : (
+            <>
+              <a className="hero-auth__sign-in" href="?sayfa=giris" onClick={openAuth}>Giriş yap</a>
+              <a className="hero__button closing__button" href="?sayfa=kayit" onClick={openAuth}>Kayıt ol <span aria-hidden="true">↗</span></a>
+            </>
+          )}
         </div>
       </section>
       <footer className="footer">
@@ -198,14 +217,24 @@ function readAuthMode(search) {
   return mode === 'giris' || mode === 'kayit' ? mode : null
 }
 
-function FlamsHome({ search }) {
+function FlamsHome({ search, goDashboard }) {
   const [mode, setMode] = useState(() => readAuthMode(search))
+  const [account, setAccount] = useState(null)
   const dialog = useRef(null)
   const opener = useRef(null)
 
   useEffect(() => {
     setMode(readAuthMode(search))
   }, [search])
+
+  useEffect(() => {
+    if (window.location.protocol === 'file:') return
+    const controller = new AbortController()
+    api('auth/ben', { signal: controller.signal })
+      .then((user) => setAccount(user))
+      .catch(() => setAccount(null))
+    return () => controller.abort()
+  }, [])
 
   useEffect(() => {
     function restoreLocation() {
@@ -266,7 +295,7 @@ function FlamsHome({ search }) {
 
   return (
     <>
-      <Landing openAuth={updateAuth} />
+      <Landing openAuth={updateAuth} account={account} goDashboard={goDashboard} />
       <dialog className="auth-modal" ref={dialog} aria-labelledby="auth-title"
         onCancel={(event) => { event.preventDefault(); closeAuth() }}
         onClick={closeFromBackdrop}
@@ -279,7 +308,13 @@ function FlamsHome({ search }) {
 
 function HomeRoute() {
   const { search } = useLocation()
-  return new URLSearchParams(search).get('sayfa') === 'panel' ? <Navigate replace to="/ozet" /> : <FlamsHome search={search} />
+  const navigate = useNavigate()
+  function goDashboard(event) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    navigate('/ozet')
+  }
+  return new URLSearchParams(search).get('sayfa') === 'panel' ? <Navigate replace to="/ozet" /> : <FlamsHome search={search} goDashboard={goDashboard} />
 }
 
 createRoot(document.getElementById('root')).render(window.location.protocol === 'file:' ? <FlamsHome /> : (
