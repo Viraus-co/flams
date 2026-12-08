@@ -193,19 +193,19 @@ function Landing({ openAuth }) {
   )
 }
 
-function readPage() {
-  return new URLSearchParams(window.location.search).get('sayfa')
-}
-
-function readAuthMode() {
-  const mode = readPage()
+function readAuthMode(search) {
+  const mode = new URLSearchParams(search ?? window.location.search).get('sayfa')
   return mode === 'giris' || mode === 'kayit' ? mode : null
 }
 
-function FlamsHome() {
-  const [mode, setMode] = useState(readAuthMode)
+function FlamsHome({ search }) {
+  const [mode, setMode] = useState(() => readAuthMode(search))
   const dialog = useRef(null)
   const opener = useRef(null)
+
+  useEffect(() => {
+    setMode(readAuthMode(search))
+  }, [search])
 
   useEffect(() => {
     function restoreLocation() {
@@ -279,8 +279,7 @@ function FlamsHome() {
 
 function HomeRoute() {
   const { search } = useLocation()
-  const mode = new URLSearchParams(search).get('sayfa')
-  return mode === 'giris' || mode === 'kayit' ? <FlamsHome /> : <Dashboard />
+  return new URLSearchParams(search).get('sayfa') === 'panel' ? <Navigate replace to="/ozet" /> : <FlamsHome search={search} />
 }
 
 createRoot(document.getElementById('root')).render(window.location.protocol === 'file:' ? <FlamsHome /> : (
