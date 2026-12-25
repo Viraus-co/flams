@@ -70,6 +70,10 @@ npm.cmd exec -- tsc --noEmit
 npm.cmd run build
 ```
 
+## Veritabanı şeması
+
+![Flams Veritabanı İlişki Haritası](flams-db-iliski-haritasi.png)
+
 ## API özeti
 
 Aşağıdaki yollar doğrudan FastAPI sunucusuna aittir. Tarayıcının Vite üzerinden erişimi `/api` önekiyle çalışır.
