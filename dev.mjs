@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const frontend = 'http://localhost:5861'
-const backend = 'http://127.0.0.1:8010'
+const backend = 'http://127.0.0.1:6158'
 const python = process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'
 
 const services = [
@@ -14,7 +14,7 @@ const services = [
     identify: async (response) => (await response.json()).info?.title === 'Flams',
     directory: 'sunucu',
     executable: join(root, 'sunucu', '.venv', python),
-    args: ['-m', 'uvicorn', 'app.main:create_app', '--factory', '--port', '8010'],
+    args: ['-m', 'uvicorn', 'app.main:create_app', '--factory', '--port', '6158'],
     setup: 'Önce README’deki Python ortamı kurulumunu tamamla.',
   },
   {

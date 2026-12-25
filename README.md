@@ -14,7 +14,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Uygulama [localhost:5861](http://localhost:5861), API belgeleri [localhost:8010/docs](http://localhost:8010/docs) adresinde açılır. SQLite veritabanı `flams_data` Docker volume'unda kalıcı olarak saklanır. Demo hesapları `SEED_DEMO=true` iken otomatik hazırlanır (üretimde `SEED_DEMO=false` ve `COOKIE_SECURE=true` kullanın).
+Uygulama [localhost:5861](http://localhost:5861), API belgeleri [localhost:6158/docs](http://localhost:6158/docs) adresinde açılır. SQLite veritabanı `flams_data` Docker volume'unda kalıcı olarak saklanır. Demo hesapları `SEED_DEMO=true` iken otomatik hazırlanır (üretimde `SEED_DEMO=false` ve `COOKIE_SECURE=true` kullanın).
 
 ### Yerel kurulum
 
@@ -33,7 +33,7 @@ $key = .\.venv\Scripts\python.exe -c 'import secrets; print(secrets.token_urlsaf
 cd ..
 ```
 
-İlk kurulumda `.env` dosyasını oluştur. Sonraki başlatmalarda aynı dosyayı kullan. API belgeleri [localhost:8010/docs](http://127.0.0.1:8010/docs) adresinde açılır. Tohum komutu tekrar çalıştırılabilir ve var olan demo hesaplarını değiştirmez. Demo hesapları yerel kullanım içindir.
+İlk kurulumda `.env` dosyasını oluştur. Sonraki başlatmalarda aynı dosyayı kullan. API belgeleri [localhost:6158/docs](http://127.0.0.1:6158/docs) adresinde açılır. Tohum komutu tekrar çalıştırılabilir ve var olan demo hesaplarını değiştirmez. Demo hesapları yerel kullanım içindir.
 
 ### İstemci
 
@@ -53,7 +53,7 @@ npm run dev
 
 Bu komut Vite ve FastAPI sunucularını başlatır. İkisi de açıksa çalışan adresi gösterir.
 
-Tarayıcıdan [localhost:5861](http://localhost:5861) adresini aç. Vite, `/api` isteklerini 8010 numaralı porttaki FastAPI sunucusuna aktarır.
+Tarayıcıdan [localhost:5861](http://localhost:5861) adresini aç. Vite, `/api` isteklerini 6158 numaralı porttaki FastAPI sunucusuna aktarır.
 
 | Rol | E-posta | Parola |
 | --- | --- | --- |

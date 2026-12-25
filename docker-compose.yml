@@ -9,12 +9,12 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5861,http://127.0.0.1:5861}
       SEED_DEMO: ${SEED_DEMO:-true}
     ports:
-      - "${API_PORT:-8010}:8010"
+      - "${API_PORT:-6158}:6158"
     volumes:
       - flams_data:/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/openapi.json', timeout=2)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:6158/openapi.json', timeout=2)"]
       interval: 15s
       timeout: 3s
       retries: 5
