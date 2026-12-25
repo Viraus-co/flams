@@ -190,3 +190,32 @@ def test_monthly_report_isolated_and_summarizes_in_cents(client):
 def test_cross_origin_mutation_is_rejected(client):
     result = client.post("/hesaplar", json=ACCOUNT, headers=credentials() | {"Origin": "https://external.example"})
     assert result.status_code == 403
+
+
+def test_cors_preflight_and_allowed_origin(client):
+    preflight = client.options(
+        "/hesaplar",
+        headers={
+            "Origin": "http://localhost:5861",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "Content-Type, Authorization",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == "http://localhost:5861"
+    assert preflight.headers["access-control-allow-credentials"] == "true"
+
+    allowed = client.post("/hesaplar", json=ACCOUNT, headers=credentials() | {"Origin": "http://localhost:5861"})
+    assert allowed.status_code == 201
+    assert allowed.headers["access-control-allow-origin"] == "http://localhost:5861"
+    assert allowed.headers["access-control-allow-credentials"] == "true"
+
+    blocked_preflight = client.options(
+        "/hesaplar",
+        headers={
+            "Origin": "https://external.example",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert blocked_preflight.status_code == 400
+    assert "access-control-allow-origin" not in blocked_preflight.headers

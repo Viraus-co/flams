@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
-const frontend = 'http://localhost:5174'
+const frontend = 'http://localhost:5861'
 const backend = 'http://127.0.0.1:8010'
 const python = process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'
 

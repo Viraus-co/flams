@@ -1,0 +1,34 @@
+services:
+  sunucu:
+    build:
+      context: ./sunucu
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY ortam degiskeni tanimli olmalidir}
+      DATABASE_URL: sqlite:////data/flams.db
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5861,http://127.0.0.1:5861}
+      SEED_DEMO: ${SEED_DEMO:-true}
+    ports:
+      - "${API_PORT:-8010}:8010"
+    volumes:
+      - flams_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/openapi.json', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  istemci:
+    build:
+      context: ./istemci
+    depends_on:
+      sunucu:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-5861}:80"
+    restart: unless-stopped
+
+volumes:
+  flams_data:

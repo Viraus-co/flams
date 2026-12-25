@@ -6,6 +6,6 @@ const proxy = { '/api': { target: 'http://127.0.0.1:8010', rewrite: (path) => pa
 export default defineConfig({
   plugins: [viteSingleFile()],
   esbuild: { jsx: 'automatic' },
-  server: { port: 5174, strictPort: true, proxy },
+  server: { port: 5861, strictPort: true, proxy },
   preview: { proxy },
 })

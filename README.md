@@ -4,6 +4,20 @@ Web Programlama (IST4017), Proje 5: Kişisel Bütçe Takibi. Kullanıcılar naki
 
 ## Kurulum
 
+### Docker ile hızlı başlatma
+
+Docker ve Docker Compose kuruluysa tek adımda çalıştırabilirsin:
+
+```bash
+cp .env.example .env
+# .env içindeki SECRET_KEY alanına en az 32 karakterlik rastgele bir değer yaz
+docker compose up --build -d
+```
+
+Uygulama [localhost:5861](http://localhost:5861), API belgeleri [localhost:8010/docs](http://localhost:8010/docs) adresinde açılır. SQLite veritabanı `flams_data` Docker volume'unda kalıcı olarak saklanır. Demo hesapları `SEED_DEMO=true` iken otomatik hazırlanır (üretimde `SEED_DEMO=false` ve `COOKIE_SECURE=true` kullanın).
+
+### Yerel kurulum
+
 Python 3.12, Node.js 24 LTS (en az 22) ve npm gerekir. İlk kurulum için aşağıdaki sunucu ve istemci adımlarını tamamla.
 
 ### Sunucu
@@ -39,7 +53,7 @@ npm run dev
 
 Bu komut Vite ve FastAPI sunucularını başlatır. İkisi de açıksa çalışan adresi gösterir.
 
-Tarayıcıdan [localhost:5174](http://localhost:5174) adresini aç. Vite, `/api` isteklerini 8010 numaralı porttaki FastAPI sunucusuna aktarır.
+Tarayıcıdan [localhost:5861](http://localhost:5861) adresini aç. Vite, `/api` isteklerini 8010 numaralı porttaki FastAPI sunucusuna aktarır.
 
 | Rol | E-posta | Parola |
 | --- | --- | --- |
