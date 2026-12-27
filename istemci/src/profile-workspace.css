@@ -45,6 +45,12 @@
 .profile-session__icon { display: grid; place-items: center; width: 43px; height: 43px; border-radius: 12px; background: #f3e9ed; color: #794558; }
 .profile-session p { margin: 7px 0 0; color: #765d50; font-size: 14px; }
 
+.profile-danger { display: grid; gap: 12px; justify-items: start; border-color: #ecc9c2; background: #fff6f3; }
+.profile-danger p { margin: 7px 0 0; max-width: 60ch; color: #6e4d45; font-size: 14px; line-height: 1.5; }
+.profile-danger__trigger { border-color: #e4bdb5; color: #9a342c; }
+.profile-danger__confirm { border-color: #c24b41; background: #a8372e; color: #fff8f5; }
+.profile-danger__confirm:hover { background: #8f2d25; }
+
 @media (max-width: 740px) {
   .profile-grid { grid-template-columns: minmax(0, 1fr); }
 }

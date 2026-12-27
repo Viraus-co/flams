@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5861,http://127.0.0.1:5861"
     rate_limit_max_attempts: int = 5
     rate_limit_window_seconds: int = 60
+    max_body_bytes: int = 1_048_576
 
     @property
     def allowed_origins(self) -> list[str]:

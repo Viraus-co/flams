@@ -1,17 +1,35 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
 import bankArt from './account-objects/bank.webp'
 import budgetArt from './budget-objects/default.webp'
+import { errorText } from './api'
+import type { AuthUser } from './protected-route'
+import { deleteProfile } from './workspace-api'
 import { useWorkspace } from './workspace-data'
 import './profile-workspace.css'
 
-type ProfileAccount = { name: string; email: string; rol?: 'kullanici' | 'yonetici' }
-
-export function ProfilePage({ account, initials, logout }: { account: ProfileAccount; initials: string; logout: () => Promise<void> }) {
+export function ProfilePage({ account, initials, logout }: { account: AuthUser; initials: string; logout: () => Promise<void> }) {
   const { data } = useWorkspace()
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const shortcuts = [
     { to: '/hesaplar', title: 'Hesaplarım', count: data.accounts.length, label: 'hesap', art: bankArt },
     { to: '/butceler', title: 'Bütçelerim', count: data.budgets.length, label: 'bütçe', art: budgetArt },
   ]
+
+  async function removeAccount() {
+    if (deleting) return
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await deleteProfile()
+      window.location.replace('/')
+    } catch (error) {
+      setDeleteError(errorText(error))
+      setDeleting(false)
+    }
+  }
 
   return (
     <div className="profile-workspace">
@@ -54,6 +72,26 @@ export function ProfilePage({ account, initials, logout }: { account: ProfileAcc
           </button>
         </section>
       </div>
+
+      <section className="profile-panel profile-danger" aria-labelledby="profile-danger-title">
+        <div>
+          <h2 id="profile-danger-title">Hesabı sil</h2>
+          <p>Hesabını sildiğinde tüm hesapların, kişisel kategorilerin, işlemlerin ve bütçelerin veritabanından kalıcı olarak silinir.</p>
+        </div>
+        {deleteError && <p className="form-error" role="alert">{deleteError}</p>}
+        {confirmDelete ? (
+          <div className="workspace-actions profile-danger__actions">
+            <button type="button" className="workspace-secondary" disabled={deleting} onClick={() => setConfirmDelete(false)}>Vazgeç</button>
+            <button type="button" className="workspace-danger profile-danger__confirm" disabled={deleting} onClick={removeAccount}>
+              {deleting ? 'Siliniyor…' : 'Evet, hesabımı ve tüm verilerimi sil'}
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="workspace-secondary profile-danger__trigger" onClick={() => setConfirmDelete(true)}>
+            Hesabımı sil
+          </button>
+        )}
+      </section>
     </div>
   )
 }

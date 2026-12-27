@@ -12,6 +12,21 @@ export function readEntries(params: URLSearchParams, signal?: AbortSignal) {
   return api<EntryPage>(`islemler?${params}`, { signal })
 }
 
+export function exportEntriesUrl(params: URLSearchParams) {
+  const query = params.toString()
+  return query ? `/api/islemler/disa-aktar?${query}` : '/api/islemler/disa-aktar'
+}
+
+export function importEntriesCsv(file: File) {
+  const body = new FormData()
+  body.append('dosya', file)
+  return api<{ imported: number }>('islemler/ice-aktar', { method: 'POST', body })
+}
+
+export function deleteProfile() {
+  return api<void>('auth/ben', { method: 'DELETE' })
+}
+
 async function listEntries(signal?: AbortSignal) {
   const transactions: LedgerEntry[] = []
   for (let page = 1; ; page += 1) {

@@ -44,6 +44,7 @@ const WorkspaceContext = createContext<{
   data: Workspace
   save: Save
   remove: (path: string, id: string) => Promise<void>
+  refresh: () => Promise<void>
   update: (change: (data: Workspace) => Workspace) => void
   syncError: string
 } | null>(null)
@@ -72,8 +73,16 @@ export function WorkspaceProvider({ initial, children }: { initial: Workspace; c
 
   const save: Save = (path, record, id) => mutate(id ? `${path}/${encodeURIComponent(id)}` : path, jsonRequest(id ? 'PUT' : 'POST', record))
   const remove = (path: string, id: string) => mutate<void>(`${path}/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  async function refresh() {
+    setSyncError('')
+    try {
+      setData(await readWorkspace())
+    } catch (error) {
+      setSyncError(`Liste yenilenemedi. Sayfayı yenile. ${errorText(error)}`)
+    }
+  }
 
-  return <WorkspaceContext.Provider value={{ data, save, remove, update: setData, syncError }}>{children}</WorkspaceContext.Provider>
+  return <WorkspaceContext.Provider value={{ data, save, remove, refresh, update: setData, syncError }}>{children}</WorkspaceContext.Provider>
 }
 
 export function useWorkspace() {
