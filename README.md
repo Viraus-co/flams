@@ -18,10 +18,10 @@ Flams, kullanıcıların nakit, banka ve kredi hesaplarını, gelir/gider işlem
 
 ## Teknoloji Yığını
 
-- **Ön yüz (`istemci/`):** React 19, TypeScript, Vite 6, React Router 7, düz CSS
+- **Ön yüz (`istemci/`):** React 19, sıkı TypeScript (`strict: true`, tam `.tsx`), Vite 6, React Router 7, düz CSS
 - **Arka uç (`sunucu/`):** Python 3.12, FastAPI, Pydantic 2, SQLAlchemy 2, SQLite
-- **Kimlik doğrulama & güvenlik:** `bcrypt`, `PyJWT`, OAuth2 Password akışı (`HttpOnly` + `SameSite=Strict` çerez ve Bearer token), `CORSMiddleware`, hız sınırlama (`429`) ve güvenlik başlıkları
-- **Test & Dağıtım:** `pytest`, FastAPI `TestClient`, Docker Compose, Nginx, GitHub Actions CI
+- **Kimlik doğrulama & güvenlik:** `bcrypt`, `PyJWT`, OAuth2 Password akışı (`HttpOnly` + `SameSite=Strict` çerez ve Bearer token), `CORSMiddleware`, hız sınırlama (`429` + `Retry-After`), güvenlik başlıkları, global `413` gövde sınırı, genel `500` hata yakalayıcı ve yapısal JSON güvenlik günlüğü (`X-Request-Id`)
+- **Test & Dağıtım:** `pytest` (38 test), FastAPI `TestClient`, Docker Compose, Nginx, GitHub Actions CI
 
 ---
 
@@ -56,7 +56,7 @@ docker compose up --build -d
 cd sunucu
 python3.12 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 cp .env.example .env
 python -c 'import secrets; p=".env"; t=open(p).read().replace("SECRET_KEY=", f"SECRET_KEY={secrets.token_urlsafe(48)}", 1); open(p,"w").write(t)'
 python -m app.tohum
@@ -67,7 +67,7 @@ cd ..
 ```powershell
 cd sunucu
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 Copy-Item .env.example .env
 $key = .\.venv\Scripts\python.exe -c 'import secrets; print(secrets.token_urlsafe(48))'
 (Get-Content .env) -replace '^SECRET_KEY=$', "SECRET_KEY=$key" | Set-Content .env
@@ -121,13 +121,10 @@ Vite geliştirme sunucusu `/api` isteklerini `6158` portundaki FastAPI sunucusun
 ## Testler ve Derleme Doğrulaması
 
 ```bash
-# Sunucu testleri (35 pytest testi — geçici SQLite üzerinde izole çalışır)
+# Sunucu testleri (38 pytest testi — geçici SQLite üzerinde izole çalışır)
 cd sunucu && .venv/bin/python -m pytest -q
 
-# Docker üzerinden çalıştırmak için:
-docker compose run --rm -v "$(pwd)/sunucu/tests:/app/tests:ro" -e SEED_DEMO=false --entrypoint "" sunucu python -m pytest -q
-
-# İstemci tip denetimi ve üretim derlemesi
+# İstemci tip denetimi (sıkı TypeScript, tüm src/*.ts(x)) ve üretim derlemesi
 cd istemci && npx tsc --noEmit && npm run build
 ```
 
@@ -162,25 +159,25 @@ Aşağıdaki yollar doğrudan FastAPI sunucusuna (`:6158`) aittir; tarayıcı er
 ## Ek Puan Özellikleri ve Deneme Adımları
 
 - **E1 — Güvenlik sertleştirme:**
-  - **Hız sınırlama:** `POST /auth/token` ucunda sabit pencere (`RATE_LIMIT_MAX_ATTEMPTS=5`, `RATE_LIMIT_WINDOW_SECONDS=60`). 6. ardışık denemede `429 Too Many Requests` ve `Retry-After` başlığı döner (`test_login_rate_limit_returns_429_with_retry_after`).
-  - **Güvenlik başlıkları:** Tüm API yanıtlarına `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Content-Security-Policy` ve `Cache-Control: no-store` eklenir (`COOKIE_SECURE=true` iken `Strict-Transport-Security` etkinleşir). `curl -si http://localhost:6158/openapi.json` ile görülebilir.
-  - **Hesap silmede tam veri temizliği:** `DELETE /auth/ben` çağrıldığında kullanıcıya ait tüm hesap, kategori, işlem ve bütçeler `ON DELETE CASCADE` ile silinir (`test_delete_profile_cascades_all_user_data`).
-  - **Kısa tehdit modeli:** Güven sınırı istemci → API geçididir. IDOR (`owned()` + `404`), XSS (React JSX + `HttpOnly` çerez + CSP), CSRF (`SameSite=Strict` + `Origin == Host` + `CORSMiddleware` beyaz listesi), SQLi (SQLAlchemy 2 parametreli sorgular) ve kaba kuvvet (`bcrypt` + `DUMMY_HASH` + hız sınırlama) katmanlı biçimde ele alınır.
+  - **Hız sınırlama:** `POST /auth/token` ucunda sabit pencere (`RATE_LIMIT_MAX_ATTEMPTS=5`, `RATE_LIMIT_WINDOW_SECONDS=60`). 6. ardışık denemede `429 Too Many Requests` ve `Retry-After` başlığı döner; istemci bekleme süresini kullanıcıya gösterir (`test_login_rate_limit_returns_429_with_retry_after`).
+  - **Güvenlik başlıkları, gövde sınırı ve güvenli hata/günlükleme:** Tüm API yanıtlarına `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Content-Security-Policy`, `Cache-Control: no-store` ve `X-Request-Id` eklenir (`COOKIE_SECURE=true` iken `Strict-Transport-Security` etkinleşir). 1 MB üzeri istekler `413` ile erken reddedilir; beklenmeyen hatalar traceback sızdırmadan genel `500` döner ve başarısız girişler parola/e-posta içermeden yapısal JSON olarak loglanır.
+  - **Hesap silmede tam veri temizliği:** Profil sayfasındaki *"Hesabımı sil"* (iki adımlı onay) akışı veya `DELETE /auth/ben` çağrıldığında kullanıcıya ait tüm hesap, kategori, işlem ve bütçeler `ON DELETE CASCADE` ile silinir (`test_delete_profile_cascades_all_user_data`).
+  - **Kısa tehdit modeli:** Güven sınırı istemci → API geçididir. IDOR (`owned()` + `404`), XSS (React JSX + `HttpOnly` çerez + CSP), CSRF (`SameSite=Strict` + `Origin == Host` + `CORSMiddleware` beyaz listesi), SQLi (SQLAlchemy 2 parametreli sorgular) ve kaba kuvvet (`bcrypt` + `DUMMY_HASH` + hız sınırlama) katmanlı biçimde ele alınır (ayrıntılı OWASP Top 10:2025 tablosu [teknik raporda](teslim/Flams-Rapor.pdf)).
 - **E2 — Docker Compose & GitHub Actions CI:**
-  - `docker compose up --build -d` ile `sunucu` (`6158`, `flams_data:/data` kalıcı hacim, `healthcheck`) ve `istemci` (`5861`, multi-stage build + Nginx ters vekil) tek komutla ayağa kalkar.
+  - `docker compose up --build -d` ile `sunucu` (`6158`, `flams_data:/data` kalıcı hacim, `healthcheck`) ve `istemci` (`5861`, multi-stage build + Nginx ters vekil) tek komutla ayağa kalkar. *(Üretimde `sunucu` port yayını kaldırılarak trafiğin yalnızca Nginx üzerinden geçmesi önerilir.)*
   - `.github/workflows/ci.yml` her `push` ve `pull_request` üzerinde `sunucu-testleri` (`pytest`), `istemci-derleme` (`tsc --noEmit` + `npm run build`) ve bunlara bağlı (`needs:`) `imaj-derleme` (`docker build`) işlerini çalıştırır.
 - **E3 — SQL ile toplama & bileşik kısıt:**
   - `GET /raporlar/aylik?ay=YYYY-AA` harcama ve gelir toplamlarını `func.sum(Entry.amount)` + `group_by(Entry.category_id, Category.kind)` ile tek SQL sorgusunda hesaplar.
   - `butceler` tablosundaki `UniqueConstraint("user_id", "category_id", "month")` yarış durumlarında bile veritabanı düzeyinde `409` garantisi verir.
 - **E4 — CSV dışa / içe aktarma:**
-  - Dışa aktarma: Oturum açıkken `GET /api/islemler/disa-aktar` (`flams-islemler.csv` indirir; formül enjeksiyonuna karşı korumalıdır).
-  - İçe aktarma: `POST /api/islemler/ice-aktar` (`multipart/form-data`, `dosya` alanı, en fazla 1 MB/`413`) ile `tarih,baslik,hesap_id,kategori_id,tutar_kurus` başlıklı CSV dosyasını sahiplik kontrolü yaparak tek transaction içinde aktarır; hata olursa rollback yapar (`test_csv_export_and_import_roundtrip_and_isolation`).
+  - Dışa aktarma: İşlemler sayfasındaki *"CSV indir"* düğmesi veya `GET /api/islemler/disa-aktar` (`flams-islemler.csv` indirir; formül enjeksiyonuna karşı `csv_safe` korumalıdır).
+  - İçe aktarma: İşlemler sayfasındaki *"CSV içe aktar"* düğmesi veya `POST /api/islemler/ice-aktar` (`multipart/form-data`, `dosya` alanı, en fazla 1 MB/`413`) ile `tarih,baslik,hesap_id,kategori_id,tutar_kurus` başlıklı CSV dosyasını sahiplik kontrolü yaparak tek transaction içinde aktarır; hata olursa rollback yapar (`test_csv_export_and_import_roundtrip_and_isolation`).
 
 ---
 
 ## Bilinen Sınırlar
 
-- Hız sınırlayıcı sayaçları tek süreçte bellek içinde tutulur; çoklu konteyner/süreç ölçeklemesinde Redis gibi paylaşılan bir depo gerekir.
+- Hız sınırlayıcı sayaçları tek süreçte bellek içinde `request.client.host` anahtarıyla tutulur; çoklu konteyner/ters vekil ölçeklemesinde Redis gibi paylaşılan bir depo ve güvenilir proxy'den `X-Real-IP` okunması gerekir.
 - Varsayılan kurulum yerel geliştirme/demo içindir; internetten erişilen üretim ortamında HTTPS/TLS sonlandırması, `COOKIE_SECURE=true`, `SEED_DEMO=false` ve gerçek `CORS_ORIGINS` değeri kullanılmalıdır.
 - İşlemler ekranı sunucu sayfalamasını kullanır; yönetim özeti gizlilik gereği yalnızca anonim kullanıcı sayısını gösterir.
 
