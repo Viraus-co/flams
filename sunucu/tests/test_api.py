@@ -5,6 +5,7 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 
+from app.auth import rate_limit_store
 from app.config import Settings
 from app.main import create_app
 from app.models import User
@@ -17,6 +18,7 @@ PASSWORD_HASH = bcrypt.hashpw(PASSWORD.encode(), bcrypt.gensalt(rounds=4)).decod
 
 @pytest.fixture
 def client(tmp_path):
+    rate_limit_store.clear()
     app = create_app(Settings(secret_key=KEY, database_url=f"sqlite:///{(tmp_path / 'test.db').as_posix()}"))
     with TestClient(app) as client:
         with app.state.sessions() as db:
@@ -219,3 +221,67 @@ def test_cors_preflight_and_allowed_origin(client):
     )
     assert blocked_preflight.status_code == 400
     assert "access-control-allow-origin" not in blocked_preflight.headers
+
+
+def test_login_rate_limit_returns_429_with_retry_after(client):
+    for _ in range(5):
+        res = client.post("/auth/token", data={"username": "a@flams.example", "password": "wrong"})
+        assert res.status_code == 401
+    limited = client.post("/auth/token", data={"username": "a@flams.example", "password": "wrong"})
+    assert limited.status_code == 429
+    assert int(limited.headers["retry-after"]) >= 1
+
+
+def test_security_headers_present_on_api_responses(client):
+    res = client.get("/hesaplar", headers=credentials())
+    assert res.status_code == 200
+    assert res.headers["x-content-type-options"] == "nosniff"
+    assert res.headers["x-frame-options"] == "DENY"
+    assert res.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert "geolocation=()" in res.headers["permissions-policy"]
+    assert "frame-ancestors 'none'" in res.headers["content-security-policy"]
+    assert res.headers["cache-control"] == "no-store"
+
+
+def test_delete_profile_cascades_all_user_data(client):
+    entry_id, _ = make_entry(client, amount=1500)
+    assert client.post("/butceler", json=budget_payload(), headers=credentials()).status_code == 201
+    assert client.delete("/auth/ben", headers=credentials()).status_code == 204
+    assert client.get("/auth/ben", headers=credentials()).status_code == 401
+    assert client.get(f"/islemler/{entry_id}", headers=credentials("b")).status_code == 404
+
+
+def test_csv_export_and_import_roundtrip_and_isolation(client):
+    _, payload = make_entry(client, amount=2450, title="Kahve")
+    make_entry(client, "b", amount=9900, title="B gizli")
+    exported = client.get("/islemler/disa-aktar", headers=credentials())
+    assert exported.status_code == 200
+    assert exported.headers["content-type"].startswith("text/csv")
+    assert "Kahve" in exported.text
+    assert "B gizli" not in exported.text
+
+    account_id = payload["accountId"]
+    csv_body = (
+        "tarih,baslik,hesap_id,kategori_id,tutar_kurus\n"
+        f"2026-11-12,Market toplu,{account_id},market,-3500\n"
+        f"2026-11-13,Ek gelir,{account_id},maas,10000\n"
+    )
+    imported = client.post(
+        "/islemler/ice-aktar",
+        headers=credentials(),
+        files={"dosya": ("ekstre.csv", csv_body.encode("utf-8"), "text/csv")},
+    )
+    assert imported.status_code == 201
+    assert imported.json() == {"imported": 2}
+
+    foreign_account = make_account(client, "b")
+    bad_csv = (
+        "tarih,baslik,hesap_id,kategori_id,tutar_kurus\n"
+        f"2026-11-14,Sizma,{foreign_account},market,-500\n"
+    )
+    rejected = client.post(
+        "/islemler/ice-aktar",
+        headers=credentials(),
+        files={"dosya": ("bad.csv", bad_csv.encode("utf-8"), "text/csv")},
+    )
+    assert rejected.status_code == 404

@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import time
 from typing import Annotated
 
 import bcrypt
@@ -19,6 +20,29 @@ COOKIE = "flams_session"
 SESSION_SECONDS = 8 * 60 * 60
 DUMMY_HASH = bcrypt.hashpw(b"dummy-password", bcrypt.gensalt())
 Db = Annotated[Session, Depends(get_db)]
+rate_limit_store: dict[str, tuple[int, float]] = {}
+
+
+def rate_limiter(request: Request) -> None:
+    """Fixed-window login rate limiter (Hafta 12 pattern): returns 429 + Retry-After."""
+    settings = request.app.state.settings
+    key = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+
+    count, window_start = rate_limit_store.get(key, (0, now))
+    if now - window_start >= settings.rate_limit_window_seconds:
+        count, window_start = 0, now
+
+    count += 1
+    rate_limit_store[key] = (count, window_start)
+
+    if count > settings.rate_limit_max_attempts:
+        remaining = max(int(settings.rate_limit_window_seconds - (now - window_start)), 1)
+        raise HTTPException(
+            status_code=429,
+            detail="Çok fazla giriş denemesi yapıldı. Lütfen daha sonra tekrar dene.",
+            headers={"Retry-After": str(remaining)},
+        )
 
 
 def hash_password(password: str) -> str:
@@ -85,7 +109,7 @@ def register(data: RegisterIn, request: Request, response: Response, db: Db):
     return user
 
 
-@router.post("/token", response_model=TokenOut)
+@router.post("/token", response_model=TokenOut, dependencies=[Depends(rate_limiter)])
 def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], request: Request, response: Response, db: Db):
     user = db.scalar(select(User).where(User.email == form.username.strip().lower()))
     password = form.password.encode()
@@ -101,4 +125,11 @@ def profile(user: SignedIn):
 
 @router.post("/cikis", status_code=204)
 def logout(response: Response):
+    response.delete_cookie(COOKIE)
+
+
+@router.delete("/ben", status_code=204)
+def delete_profile(user: SignedIn, response: Response, db: Db):
+    db.delete(user)
+    db.commit()
     response.delete_cookie(COOKIE)

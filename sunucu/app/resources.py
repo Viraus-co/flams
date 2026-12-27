@@ -1,9 +1,10 @@
 from calendar import monthrange
-from collections import defaultdict
+import csv
+import io
 from datetime import date, datetime, timezone
 from typing import Annotated, TypeVar
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
@@ -222,6 +223,97 @@ def create_entry(data: EntryIn, db: Db, user: SignedIn):
     return save_entry(data, db, user)
 
 
+def csv_safe(value: str) -> str:
+    return f"'{value}" if value[:1] in {"=", "+", "-", "@"} else value
+
+
+@router.get("/islemler/disa-aktar", tags=["İşlemler"])
+def export_entries_csv(
+    db: Db, user: SignedIn, baslangic: date | None = None, bitis: date | None = None,
+    hesap_id: Annotated[str | None, Query(alias="hesapId")] = None,
+    kategori_id: Annotated[str | None, Query(alias="kategoriId")] = None,
+    tur: Kind | None = None,
+):
+    if baslangic and bitis and baslangic > bitis:
+        raise HTTPException(422, "Başlangıç tarihi bitiş tarihinden sonra olamaz.")
+    conditions = [Entry.user_id == user.id]
+    for value, column in ((hesap_id, Entry.account_id), (kategori_id, Entry.category_id), (tur, Category.kind)):
+        if value is not None:
+            conditions.append(column == value)
+    if baslangic:
+        conditions.append(Entry.date >= baslangic)
+    if bitis:
+        conditions.append(Entry.date <= bitis)
+    rows = db.execute(
+        select(Entry, Account.name, Category.name, Category.kind)
+        .join(Account, Account.id == Entry.account_id)
+        .join(Category, Category.id == Entry.category_id)
+        .where(*conditions)
+        .order_by(Entry.date.desc(), Entry.recorded_at.desc(), Entry.id.desc())
+    )
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["tarih", "baslik", "hesap_id", "hesap", "kategori_id", "kategori", "tur", "tutar_kurus"])
+    for entry, account_name, category_name, kind in rows:
+        signed_cents = -entry.amount if kind == "expense" else entry.amount
+        writer.writerow([
+            entry.date.isoformat(), csv_safe(entry.title), entry.account_id,
+            csv_safe(account_name), entry.category_id, csv_safe(category_name), kind, signed_cents,
+        ])
+    return Response(
+        content=buffer.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="flams-islemler.csv"'},
+    )
+
+
+@router.post("/islemler/ice-aktar", status_code=201, tags=["İşlemler"])
+async def import_entries_csv(db: Db, user: SignedIn, dosya: UploadFile = File(...)):
+    raw = await dosya.read()
+    if len(raw) > 1_048_576:
+        raise HTTPException(413, "CSV dosyası 1 MB sınırını aşıyor.")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(422, "CSV dosyası UTF-8 kodlamalı olmalı.") from None
+
+    reader = csv.DictReader(io.StringIO(text))
+    required = {"tarih", "baslik", "hesap_id", "kategori_id", "tutar_kurus"}
+    if not reader.fieldnames or not required.issubset({name.strip() for name in reader.fieldnames}):
+        raise HTTPException(422, "CSV başlıkları eksik: tarih, baslik, hesap_id, kategori_id, tutar_kurus gerekli.")
+
+    created = 0
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    try:
+        for index, raw_row in enumerate(reader, start=2):
+            row = {k.strip(): (v or "").strip() for k, v in raw_row.items() if k}
+            if not any(row.values()):
+                continue
+            try:
+                amount = abs(int(row["tutar_kurus"]))
+                entry_date = date.fromisoformat(row["tarih"])
+            except ValueError:
+                raise HTTPException(422, f"Satır {index}: tarih (YYYY-AA-GG) veya tutar_kurus geçersiz.") from None
+            title = row["baslik"]
+            if amount <= 0 or not title or len(title) > 80:
+                raise HTTPException(422, f"Satır {index}: başlık veya tutar geçersiz.")
+            owned(db, Account, row["hesap_id"], user)
+            category_for(db, row["kategori_id"], user)
+            db.add(Entry(
+                user_id=user.id, account_id=row["hesap_id"], category_id=row["kategori_id"],
+                title=title, amount=amount, date=entry_date, recorded_at=now_ms + index, has_time=False,
+            ))
+            created += 1
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "CSV içe aktarma sırasında ilişki hatası oluştu.") from None
+    return {"imported": created}
+
+
 @router.get("/islemler/{record_id}", response_model=EntryOut, tags=["İşlemler"])
 def get_entry(record_id: str, db: Db, user: SignedIn):
     row = owned(db, Entry, record_id, user)
@@ -310,15 +402,18 @@ def delete_budget(record_id: str, db: Db, user: SignedIn):
 def monthly_report(ay: str, db: Db, user: SignedIn):
     first, last = month_dates(ay)
     totals = {"income": 0, "expense": 0}
-    spending: dict[str, int] = defaultdict(int)
-    records = db.execute(
-        select(Entry.amount, Entry.category_id, Category.kind).join(Category, Category.id == Entry.category_id)
+    spending: dict[str, int] = {}
+    grouped = db.execute(
+        select(Entry.category_id, Category.kind, func.sum(Entry.amount))
+        .join(Category, Category.id == Entry.category_id)
         .where(Entry.user_id == user.id, Entry.date.between(first, last))
+        .group_by(Entry.category_id, Category.kind)
     )
-    for amount, category_id, kind in records:
+    for category_id, kind, total_amount in grouped:
+        amount = int(total_amount or 0)
         totals[kind] += amount
         if kind == "expense":
-            spending[category_id] += amount
+            spending[category_id] = amount
     progress = []
     for row in budget_rows(db, user, ay):
         spent = spending.get(row.category_id, 0)
