@@ -241,6 +241,49 @@ def test_security_headers_present_on_api_responses(client):
     assert "geolocation=()" in res.headers["permissions-policy"]
     assert "frame-ancestors 'none'" in res.headers["content-security-policy"]
     assert res.headers["cache-control"] == "no-store"
+    assert res.headers["x-request-id"]
+
+
+def test_large_request_body_returns_413(client):
+    res = client.post(
+        "/hesaplar",
+        content=b"x" * 1_048_577,
+        headers=credentials() | {"Content-Type": "application/json"},
+    )
+    assert res.status_code == 413
+    assert res.headers["x-request-id"]
+
+
+def test_unexpected_error_returns_generic_500_without_traceback(tmp_path):
+    app = create_app(Settings(secret_key=KEY, database_url=f"sqlite:///{(tmp_path / 'err.db').as_posix()}"))
+
+    @app.get("/_test-hata")
+    def fail():
+        raise RuntimeError("gizli-ic-hata-detayi")
+
+    with TestClient(app, raise_server_exceptions=False) as err_client:
+        res = err_client.get("/_test-hata")
+    assert res.status_code == 500
+    assert res.json() == {"detail": "Beklenmeyen bir hata oluştu."}
+    assert "gizli-ic-hata-detayi" not in res.text
+    assert "Traceback" not in res.text
+    assert res.headers["x-content-type-options"] == "nosniff"
+
+
+def test_failed_login_audit_log_omits_sensitive_data(client, caplog):
+    from app.logging_config import logger as flams_logger
+
+    flams_logger.propagate = True
+    try:
+        with caplog.at_level("WARNING", logger="flams"):
+            res = client.post("/auth/token", data={"username": "a@flams.example", "password": "SuperSecretWrongPassword!"})
+        assert res.status_code == 401
+        assert any(getattr(rec, "tur", None) == "basarisiz_giris" for rec in caplog.records)
+        joined = " ".join(rec.getMessage() + " " + str(rec.__dict__) for rec in caplog.records)
+        assert "SuperSecretWrongPassword!" not in joined
+        assert "a@flams.example" not in joined
+    finally:
+        flams_logger.propagate = False
 
 
 def test_delete_profile_cascades_all_user_data(client):

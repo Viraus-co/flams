@@ -4,7 +4,7 @@ import io
 from datetime import date, datetime, timezone
 from typing import Annotated, TypeVar
 
-from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
@@ -268,9 +268,9 @@ def export_entries_csv(
 
 
 @router.post("/islemler/ice-aktar", status_code=201, tags=["İşlemler"])
-async def import_entries_csv(db: Db, user: SignedIn, dosya: UploadFile = File(...)):
+async def import_entries_csv(request: Request, db: Db, user: SignedIn, dosya: UploadFile = File(...)):
     raw = await dosya.read()
-    if len(raw) > 1_048_576:
+    if len(raw) > request.app.state.settings.max_body_bytes:
         raise HTTPException(413, "CSV dosyası 1 MB sınırını aşıyor.")
     try:
         text = raw.decode("utf-8-sig")

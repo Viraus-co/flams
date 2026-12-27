@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .db import get_db
+from .logging_config import logger
 from .models import User
 from .schemas import RegisterIn, TokenOut, UserOut
 
@@ -114,6 +115,7 @@ def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], request: Reques
     user = db.scalar(select(User).where(User.email == form.username.strip().lower()))
     password = form.password.encode()
     if len(password) > 72 or not bcrypt.checkpw(password, user.password_hash.encode() if user else DUMMY_HASH) or user is None:
+        logger.warning("basarisiz giris denemesi", extra={"event": "guvenlik_olayi", "tur": "basarisiz_giris"})
         raise HTTPException(401, "E-posta adresi veya parola hatalı.", headers={"WWW-Authenticate": "Bearer"})
     return start_session(request, response, user)
 
