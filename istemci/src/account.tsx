@@ -1,21 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type InputHTMLAttributes, type MouseEvent, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useSearchParams } from 'react-router'
 import logoImage from './flams-logo.png'
 import loginArt from './auth-card-login.webp'
 import registerArt from './auth-card-register.webp'
 import transactionsEmptyArt from './transactions-empty.webp'
-import { OverviewInsights } from './overview-insights.jsx'
+import { OverviewInsights, type EnrichedEntry } from './overview-insights'
 import { TransactionFilterFab } from './transaction-controls'
-import { WorkspaceProvider, sortedEntries, useWorkspace } from './workspace-data'
+import { WorkspaceProvider, sortedEntries, useWorkspace, type LedgerEntry, type Workspace } from './workspace-data'
 import { OverviewBudgets, useMonthlyReport, useReportMonth } from './workspace-pages'
 import { AdminPage } from './admin-workspace'
-import { api, errorText, jsonRequest } from './api'
-import { readEntries, readWorkspace } from './workspace-api'
+import { ApiError, api, errorText, jsonRequest } from './api'
+import { exportEntriesUrl, importEntriesCsv, readEntries, readWorkspace } from './workspace-api'
 import { TransactionDialogRoute, WorkspaceDialogLink, workspaceDialogBackground } from './transaction-dialogs'
 import { AccountsPage, AccountDialogRoute } from './accounts-workspace'
 import { CategoriesPage, CategoryDialogRoute } from './categories-workspace'
 import { BudgetsPage, BudgetDialogRoute } from './budgets-workspace'
 import { ProfilePage } from './profile-workspace'
+import { ProtectedRoute, type AuthUser } from './protected-route'
 import './account.css'
 import './auth.css'
 import './transactions.css'
@@ -45,7 +46,9 @@ const icons = {
   tag: 'M3 4h8l9 9-7 7-9-9z M7.5 8h.01',
   target: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z',
   shield: 'M12 3l8 4v5c0 4-4 7-8 9-4-2-8-5-8-9V7z M9 12l2 2 4-4',
-}
+} as const
+type IconName = keyof typeof icons
+
 const merchants = [
   {
     id: 'mcdonalds',
@@ -92,9 +95,9 @@ const merchants = [
     match: /\bshell\b/iu,
     logo: 'https://upload.wikimedia.org/wikipedia/commons/5/55/Shell_express_logo.png',
   },
-]
+] as const
 
-function Icon({ name, size = 20 }) {
+function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg>
 }
 
@@ -102,7 +105,14 @@ function Mark() {
   return <span className="brand__mark" aria-hidden="true" style={{ backgroundImage: `url(${logoImage})` }} />
 }
 
-function AuthField({ label, icon, name, action, ...attributes }) {
+interface AuthFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'name'> {
+  label: string
+  icon: IconName
+  name: string
+  action?: ReactNode
+}
+
+function AuthField({ label, icon, name, action, ...attributes }: AuthFieldProps) {
   return (
     <div className="auth-field">
       <label htmlFor={`auth-${name}`}>{label}</label>
@@ -115,16 +125,22 @@ function AuthField({ label, icon, name, action, ...attributes }) {
   )
 }
 
-export function AuthCard({ register, close, switchMode }) {
+interface AuthCardProps {
+  register: boolean
+  close: () => void
+  switchMode: (event: MouseEvent<HTMLAnchorElement>) => void
+}
+
+export function AuthCard({ register, close, switchMode }: AuthCardProps) {
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
-  const request = useRef(null)
+  const request = useRef<AbortController | null>(null)
   const title = register ? 'Hesap oluştur' : 'Giriş yap'
 
   useEffect(() => () => request.current?.abort(), [])
 
-  async function submit(event) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (request.current) return
     const controller = new AbortController()
@@ -132,16 +148,19 @@ export function AuthCard({ register, close, switchMode }) {
     setError('')
     setPending(true)
     try {
-      const data = Object.fromEntries(new FormData(event.currentTarget))
-      const requestOptions = register ? jsonRequest('POST', data) : {
-        method: 'POST', body: new URLSearchParams({ username: data.email, password: data.password }),
-      }
+      const formData = new FormData(event.currentTarget)
+      const email = String(formData.get('email') ?? '')
+      const password = String(formData.get('password') ?? '')
+      const name = String(formData.get('name') ?? '')
+      const requestOptions: RequestInit = register
+        ? jsonRequest('POST', { name, email, password })
+        : { method: 'POST', body: new URLSearchParams({ username: email, password }) }
       await api(register ? 'auth/kayit' : 'auth/token', { ...requestOptions, signal: controller.signal })
       if (!controller.signal.aborted) window.location.assign('/ozet')
-    } catch (error) {
+    } catch (failure) {
       if (controller.signal.aborted) return
       request.current = null
-      setError(errorText(error))
+      setError(errorText(failure))
       setPending(false)
     }
   }
@@ -158,35 +177,52 @@ export function AuthCard({ register, close, switchMode }) {
           <span>Gelirini ve harcamalarını tek yerden takip et.</span>
         </div>
       </div>
-        <div className="auth-panel">
-          <div className="auth-panel__body">
-            <h2 id="auth-title" tabIndex="-1">{title}</h2>
-            <p className="auth-intro">{register ? 'Bütçeni takip etmek için bir Flams hesabı aç.' : 'Flams hesabına devam et.'}</p>
-            <form className="account-form auth-form" onSubmit={submit} aria-busy={pending}>
-              {register && <AuthField label="Ad soyad" name="name" icon="person" autoComplete="name" placeholder="Adın ve soyadın" maxLength="70" />}
-              <AuthField label="E-posta" name="email" icon="mail" type="email" autoComplete="email" placeholder="ornek@eposta.com" maxLength="254" />
-              <AuthField label="Parola" name="password" icon="lock" type={showPassword ? 'text' : 'password'}
-                autoComplete={register ? 'new-password' : 'current-password'} placeholder={register ? 'Bir parola oluştur' : 'Parolanı gir'}
-                minLength={register ? 8 : 1} maxLength="128" aria-describedby={register ? 'auth-password-hint' : undefined}
-                action={<button type="button" className="auth-field__toggle" onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? 'Parolayı gizle' : 'Parolayı göster'} aria-controls="auth-password"><Icon name={showPassword ? 'eyeOff' : 'eye'} size={19} /></button>} />
-              {register && <p className="form-hint" id="auth-password-hint">En az 8 karakter kullan.</p>}
-              {error && <p className="form-error" role="alert">{error}</p>}
-              <button className="account-primary auth-submit" disabled={pending}>
-                {pending ? 'İşleniyor…' : register ? 'Kayıt ol' : 'Giriş yap'}
-                <span><Icon name="right" size={17} /></span>
-              </button>
-            </form>
-            <a className="auth-switch" href={register ? '?sayfa=giris' : '?sayfa=kayit'} onClick={switchMode}>
-              {register ? 'Giriş yap' : 'Kayıt ol'}
-            </a>
-          </div>
+      <div className="auth-panel">
+        <div className="auth-panel__body">
+          <h2 id="auth-title" tabIndex={-1}>{title}</h2>
+          <p className="auth-intro">{register ? 'Bütçeni takip etmek için bir Flams hesabı aç.' : 'Flams hesabına devam et.'}</p>
+          <form className="account-form auth-form" onSubmit={submit} aria-busy={pending}>
+            {register && <AuthField label="Ad soyad" name="name" icon="person" autoComplete="name" placeholder="Adın ve soyadın" maxLength={70} />}
+            <AuthField label="E-posta" name="email" icon="mail" type="email" autoComplete="email" placeholder="ornek@eposta.com" maxLength={254} />
+            <AuthField
+              label="Parola"
+              name="password"
+              icon="lock"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete={register ? 'new-password' : 'current-password'}
+              placeholder={register ? 'Bir parola oluştur' : 'Parolanı gir'}
+              minLength={register ? 8 : 1}
+              maxLength={72}
+              aria-describedby={register ? 'auth-password-hint' : undefined}
+              action={(
+                <button
+                  type="button"
+                  className="auth-field__toggle"
+                  onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? 'Parolayı gizle' : 'Parolayı göster'}
+                  aria-controls="auth-password"
+                >
+                  <Icon name={showPassword ? 'eyeOff' : 'eye'} size={19} />
+                </button>
+              )}
+            />
+            {register && <p className="form-hint" id="auth-password-hint">En az 8, en fazla 72 karakter kullan.</p>}
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <button className="account-primary auth-submit" disabled={pending}>
+              {pending ? 'İşleniyor…' : register ? 'Kayıt ol' : 'Giriş yap'}
+              <span><Icon name="right" size={17} /></span>
+            </button>
+          </form>
+          <a className="auth-switch" href={register ? '?sayfa=giris' : '?sayfa=kayit'} onClick={switchMode}>
+            {register ? 'Giriş yap' : 'Kayıt ol'}
+          </a>
         </div>
+      </div>
     </div>
   )
 }
 
-const views = [
+const views: { path: string; title: string; icon: IconName; adminOnly?: boolean }[] = [
   { path: '/ozet', title: 'Genel Bakış', icon: 'home' },
   { path: '/islemler', title: 'İşlemler', icon: 'list' },
   { path: '/hesaplar', title: 'Hesaplar', icon: 'wallet' },
@@ -196,12 +232,12 @@ const views = [
 ]
 const dayLabel = new Intl.DateTimeFormat('tr-TR', { dateStyle: 'long' })
 
-function movementIcon(row) {
+function movementIcon(row: EnrichedEntry): IconName {
   return row.cents > 0 ? 'down' : row.category === 'Abonelik' ? 'repeat' : 'bag'
 }
 
-function MovementMark({ row }) {
-  const [failed, setFailed] = useState(null)
+function MovementMark({ row }: { row: EnrichedEntry }) {
+  const [failed, setFailed] = useState<string | null>(null)
   const merchant = merchants.find(({ match }) => match.test(row.title))
   if (merchant && failed !== merchant.id) {
     return (
@@ -214,11 +250,11 @@ function MovementMark({ row }) {
   return <span className={`move-icon ${row.cents > 0 ? 'move-icon--income' : ''}`}><Icon name={movementIcon(row)} size={18} /></span>
 }
 
-function movementAmount(row) {
+function movementAmount(row: EnrichedEntry) {
   return `${row.cents > 0 ? '+' : ''}${money.format(row.cents / 100)}`
 }
 
-function MovementList({ rows }) {
+function MovementList({ rows }: { rows: EnrichedEntry[] }) {
   return (
     <section className="movements" aria-labelledby="movements-title">
       <div className="movements__top">
@@ -242,10 +278,10 @@ const movementFilters = [
   { id: 'all', label: 'Tümü' },
   { id: 'income', label: 'Gelir' },
   { id: 'expense', label: 'Gider' },
-]
+] as const
 const transactionsPerPage = 5
 
-function TransactionEmpty({ hasRecords, clearFilters }) {
+function TransactionEmpty({ hasRecords, clearFilters }: { hasRecords: boolean; clearFilters: () => void }) {
   return (
     <div className="transaction-empty-state">
       <img src={transactionsEmptyArt} alt="" width="224" height="224" />
@@ -258,8 +294,15 @@ function TransactionEmpty({ hasRecords, clearFilters }) {
   )
 }
 
-function TransactionWorkspace({ rows }) {
-  const { data } = useWorkspace()
+type EntriesFetchState = {
+  key: string
+  data: Workspace
+  page?: { items: LedgerEntry[]; total: number }
+  error?: string
+}
+
+function TransactionWorkspace({ rows }: { rows: EnrichedEntry[] }) {
+  const { data, refresh } = useWorkspace()
   const [params, setParams] = useSearchParams()
   const filter = params.get('tur') ?? 'all'
   const query = params.get('q') ?? ''
@@ -268,8 +311,12 @@ function TransactionWorkspace({ rows }) {
   const to = params.get('bitis') ?? ''
   const account = params.get('hesap') ?? ''
   const category = params.get('kategori') ?? ''
-  const list = useRef(null)
-  const detailHeading = useRef(null)
+  const list = useRef<HTMLElement>(null)
+  const detailHeading = useRef<HTMLHeadingElement>(null)
+  const csvInput = useRef<HTMLInputElement>(null)
+  const [csvBusy, setCsvBusy] = useState(false)
+  const [csvNotice, setCsvNotice] = useState('')
+  const [csvError, setCsvError] = useState('')
   const search = query.trim().toLocaleLowerCase('tr-TR')
   const visible = rows.filter((row) =>
     (filter === 'all' || (filter === 'income' ? row.cents > 0 : row.cents < 0))
@@ -279,13 +326,17 @@ function TransactionWorkspace({ rows }) {
     && (!from || row.date >= from)
     && (!to || row.date <= to)
   )
-  const [result, setResult] = useState(null)
+  const [result, setResult] = useState<EntriesFetchState | null>(null)
   const selectedPage = Math.floor(visible.findIndex((row) => row.id === selection) / transactionsPerPage) + 1
   const requestedPage = Math.trunc(Number(params.get('sayfa'))) || selectedPage || 1
   const currentPage = Math.min(Math.max(1, requestedPage), Math.max(1, Math.ceil(visible.length / transactionsPerPage)))
   const apiParams = new URLSearchParams({ sayfa: String(currentPage), boyut: String(transactionsPerPage) })
+  const exportParams = new URLSearchParams()
   for (const [key, value] of Object.entries({ baslangic: from, bitis: to, hesapId: account, kategoriId: category, tur: filter === 'all' ? '' : filter, q: query })) {
-    if (value) apiParams.set(key, value)
+    if (value) {
+      apiParams.set(key, value)
+      if (key !== 'q') exportParams.set(key, value)
+    }
   }
   const requestKey = apiParams.toString()
   const invalidRange = Boolean(from && to && from > to)
@@ -301,13 +352,14 @@ function TransactionWorkspace({ rows }) {
   const page = invalidRange ? null : activeResult?.page
   const pageCount = Math.max(1, Math.ceil((page?.total ?? 0) / transactionsPerPage))
   const byId = new Map(rows.map((row) => [row.id, row]))
-  const displayed = (page?.items ?? []).map((row) => byId.get(row.id) ?? {
-    ...row, category: data.categories.find((item) => item.id === row.categoryId)?.name ?? 'Kategori',
+  const displayed: EnrichedEntry[] = (page?.items ?? []).map((row) => byId.get(row.id) ?? {
+    ...row,
+    category: data.categories.find((item) => item.id === row.categoryId)?.name ?? 'Kategori',
     account: data.accounts.find((item) => item.id === row.accountId)?.name ?? 'Hesap',
   })
   const current = displayed.find((row) => row.id === selection) ?? displayed[0]
 
-  function setFilterParams(values) {
+  function setFilterParams(values: Record<string, string>) {
     const next = new URLSearchParams(params)
     next.delete('sayfa')
     next.delete('islem')
@@ -318,14 +370,14 @@ function TransactionWorkspace({ rows }) {
     setParams(next, { replace: true })
   }
 
-  function goPage(page) {
+  function goPage(nextPage: number) {
     const next = new URLSearchParams(params)
-    next.set('sayfa', String(page))
+    next.set('sayfa', String(nextPage))
     next.delete('islem')
     setParams(next)
   }
 
-  function select(id) {
+  function select(id: string) {
     const next = new URLSearchParams(params)
     next.set('islem', id)
     setParams(next, { replace: true })
@@ -335,14 +387,41 @@ function TransactionWorkspace({ rows }) {
     }
   }
 
+  async function onCsvSelected(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || csvBusy) return
+    setCsvBusy(true)
+    setCsvNotice('')
+    setCsvError('')
+    try {
+      const imported = await importEntriesCsv(file)
+      await refresh()
+      setCsvNotice(`${imported.imported} işlem CSV dosyasından içe aktarıldı.`)
+    } catch (failure) {
+      setCsvError(errorText(failure))
+    } finally {
+      setCsvBusy(false)
+    }
+  }
+
   return (
     <div className={`transaction-workspace${current ? '' : ' transaction-workspace--empty'}`}>
       <section className="movements transaction-list" aria-labelledby="transaction-list-title" ref={list}>
         <header className="transaction-list__header">
           <h2 id="transaction-list-title">İşlem geçmişi</h2>
-          {rows.length > 0 && <WorkspaceDialogLink className="transaction-create-fab" to="/islemler/yeni"><span aria-hidden="true"><Icon name="plus" size={17} /></span>Yeni işlem</WorkspaceDialogLink>}
+          <div className="transaction-header-actions">
+            <a className="transaction-csv-btn" href={exportEntriesUrl(exportParams)} download="flams-islemler.csv">CSV indir</a>
+            <button type="button" className="transaction-csv-btn" disabled={csvBusy} onClick={() => csvInput.current?.click()}>
+              {csvBusy ? 'Aktarılıyor…' : 'CSV içe aktar'}
+            </button>
+            <input ref={csvInput} type="file" accept=".csv,text/csv" className="transaction-csv-input" aria-label="CSV dosyası seç" onChange={onCsvSelected} />
+            {rows.length > 0 && <WorkspaceDialogLink className="transaction-create-fab" to="/islemler/yeni"><span aria-hidden="true"><Icon name="plus" size={17} /></span>Yeni işlem</WorkspaceDialogLink>}
+          </div>
         </header>
-        <p className="transaction-result-status" role="status">{page ? page.total + ' işlem' : !invalidRange && !activeResult?.error ? 'İşlemler yükleniyor…' : ''}</p>
+        {csvNotice && <p className="transaction-csv-notice" role="status">{csvNotice}</p>}
+        {csvError && <p className="form-error" role="alert">{csvError}</p>}
+        <p className="transaction-result-status" role="status">{page ? `${page.total} işlem` : !invalidRange && !activeResult?.error ? 'İşlemler yükleniyor…' : ''}</p>
         <div className="transaction-toolbar">
           <label className="transaction-search">
             <Icon name="search" size={17} />
@@ -385,27 +464,27 @@ function TransactionWorkspace({ rows }) {
       </section>
       {current && <section className="movements transaction-detail" id="transaction-detail" aria-labelledby="transaction-detail-title">
         <header className="transaction-detail__header">
-          <h2 id="transaction-detail-title" tabIndex="-1" ref={detailHeading}>İşlem ayrıntısı</h2>
+          <h2 id="transaction-detail-title" tabIndex={-1} ref={detailHeading}>İşlem ayrıntısı</h2>
           <button className="transaction-detail__back" type="button"
-            onClick={() => list.current?.querySelector('.transaction-row[aria-pressed="true"]')?.focus()}>Listeye dön</button>
+            onClick={() => list.current?.querySelector<HTMLElement>('.transaction-row[aria-pressed="true"]')?.focus()}>Listeye dön</button>
         </header>
         <div className="receipt-stage" aria-live="polite">
-            <div className="transaction-receipt">
-              <header className="transaction-receipt__header">
-                <MovementMark row={current} />
-                <h3>{current.title}</h3>
-              </header>
-              <dl className="transaction-receipt__facts">
-                <div><dt>{current.hasTime === false ? 'Tarih' : 'Tarih ve saat'}</dt><dd><time dateTime={current.hasTime === false ? current.date : new Date(current.recordedAt).toISOString()}>{current.hasTime === false ? dayLabel.format(current.recordedAt) : transactionClock.format(current.recordedAt)}</time></dd></div>
-                <div><dt>Hesap</dt><dd>{current.account}</dd></div>
-                <div><dt>Kategori</dt><dd>{current.category}</dd></div>
-                <div><dt>Tür</dt><dd>{current.cents > 0 ? 'Gelir' : 'Gider'}</dd></div>
-              </dl>
-              <div className="transaction-receipt__total">
-                <span>Toplam</span><strong className={current.cents > 0 ? 'transaction-row__amount--income' : undefined}>{movementAmount(current)}</strong>
-              </div>
-              <footer className="transaction-receipt__footer">Flams işlem kaydı</footer>
+          <div className="transaction-receipt">
+            <header className="transaction-receipt__header">
+              <MovementMark row={current} />
+              <h3>{current.title}</h3>
+            </header>
+            <dl className="transaction-receipt__facts">
+              <div><dt>{current.hasTime === false ? 'Tarih' : 'Tarih ve saat'}</dt><dd><time dateTime={current.hasTime === false ? current.date : new Date(current.recordedAt).toISOString()}>{current.hasTime === false ? dayLabel.format(current.recordedAt) : transactionClock.format(current.recordedAt)}</time></dd></div>
+              <div><dt>Hesap</dt><dd>{current.account}</dd></div>
+              <div><dt>Kategori</dt><dd>{current.category}</dd></div>
+              <div><dt>Tür</dt><dd>{current.cents > 0 ? 'Gelir' : 'Gider'}</dd></div>
+            </dl>
+            <div className="transaction-receipt__total">
+              <span>Toplam</span><strong className={current.cents > 0 ? 'transaction-row__amount--income' : undefined}>{movementAmount(current)}</strong>
             </div>
+            <footer className="transaction-receipt__footer">Flams işlem kaydı</footer>
+          </div>
         </div>
         <div className="workspace-actions transaction-detail__actions">
           <WorkspaceDialogLink to={`/islemler/${encodeURIComponent(current.id)}`}>Düzenle</WorkspaceDialogLink>
@@ -416,7 +495,7 @@ function TransactionWorkspace({ rows }) {
   )
 }
 
-function OverviewPage({ rows }) {
+function OverviewPage({ rows }: { rows: EnrichedEntry[] }) {
   const { data } = useWorkspace()
   const { month, selectMonth } = useReportMonth()
   const { report, reportError } = useMonthlyReport(month)
@@ -445,21 +524,20 @@ function OverviewPage({ rows }) {
   )
 }
 
-function Panel({ account, logout, error }) {
+function Panel({ account, logout, error }: { account: AuthUser; logout: () => Promise<void>; error: string }) {
   const { data, syncError } = useWorkspace()
   const isAdmin = account.rol === 'yonetici'
   const location = useLocation()
   const background = workspaceDialogBackground(location)
   const pageLocation = background ?? location
   const { pathname } = pageLocation
-  const visiblePath = pathname === '/yonetim' && !isAdmin ? '/ozet' : pathname
-  const rows = sortedEntries(data.transactions).map((row) => ({
+  const rows: EnrichedEntry[] = sortedEntries(data.transactions).map((row) => ({
     ...row,
     category: data.categories.find((item) => item.id === row.categoryId)?.name ?? 'Kategori',
     account: data.accounts.find((item) => item.id === row.accountId)?.name ?? 'Hesap',
   }))
-  const title = visiblePath === '/profil' ? 'Hesabım' : views.find((view) => view.path === visiblePath)?.title ?? 'Genel Bakış'
-  const initials = account.name.split(/\s+/).slice(0, 2).map((name) => Array.from(name)[0]).join('').toLocaleUpperCase('tr-TR')
+  const title = pathname === '/profil' ? 'Hesabım' : views.find((view) => view.path === pathname)?.title ?? 'Genel Bakış'
+  const initials = account.name.split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0] ?? '').join('').toLocaleUpperCase('tr-TR')
   useEffect(() => { document.title = `${title} — Flams` }, [title])
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }) }, [pathname])
 
@@ -468,8 +546,8 @@ function Panel({ account, logout, error }) {
       <aside className="dash-sidebar">
         <Link to="/ozet" className="dash-logo" aria-label="Flams genel bakış"><Mark /></Link>
         <nav aria-label="Hesap menüsü">
-          {views.filter((view) => isAdmin || !view.adminOnly).map(({ path, title, icon }) => (
-            <NavLink key={path} to={path} aria-label={title} title={title}><Icon name={icon} /></NavLink>
+          {views.filter((view) => isAdmin || !view.adminOnly).map(({ path, title: viewTitle, icon }) => (
+            <NavLink key={path} to={path} aria-label={viewTitle} title={viewTitle}><Icon name={icon} /></NavLink>
           ))}
         </nav>
         <div className="dash-sidebar__account">
@@ -490,7 +568,14 @@ function Panel({ account, logout, error }) {
           <Route path="/hesaplar" element={<AccountsPage />} />
           <Route path="/kategoriler" element={<CategoriesPage />} />
           <Route path="/butceler" element={<BudgetsPage />} />
-          <Route path="/yonetim" element={isAdmin ? <AdminPage /> : <Navigate replace to="/ozet" />} />
+          <Route
+            path="/yonetim"
+            element={(
+              <ProtectedRoute account={account} allowedRoles={['yonetici']}>
+                <AdminPage />
+              </ProtectedRoute>
+            )}
+          />
           <Route path="/profil" element={<ProfilePage account={account} initials={initials} logout={logout} />} />
           <Route path="*" element={<Navigate replace to="/ozet" />} />
         </Routes>
@@ -514,36 +599,40 @@ function Panel({ account, logout, error }) {
 }
 
 export function Dashboard() {
-  const [data, setData] = useState(null)
+  const [data, setData] = useState<{ account: AuthUser; workspace: Workspace } | null>(null)
   const [error, setError] = useState('')
   const [unauthenticated, setUnauthenticated] = useState(false)
 
   useEffect(() => {
     let active = true
     const request = new AbortController()
-    Promise.all([api('auth/ben', { signal: request.signal }), readWorkspace(request.signal)]).then(([account, workspace]) => {
+    Promise.all([api<AuthUser>('auth/ben', { signal: request.signal }), readWorkspace(request.signal)]).then(([account, workspace]) => {
       if (active) setData({ account, workspace })
-    }).catch((error) => {
+    }).catch((failure: unknown) => {
       if (!active) return
-      if (error.status === 401) setUnauthenticated(true)
-      else setError(errorText(error))
+      if (failure instanceof ApiError && failure.status === 401) setUnauthenticated(true)
+      else setError(errorText(failure))
     })
     return () => { active = false; request.abort() }
   }, [])
 
   async function logout() {
     try {
-      await api('auth/cikis', { method: 'POST' })
+      await api<void>('auth/cikis', { method: 'POST' })
       window.location.replace('/')
-    } catch (error) {
-      setError(errorText(error))
+    } catch (failure) {
+      setError(errorText(failure))
     }
   }
 
-  if (unauthenticated) return <Navigate replace to="/?sayfa=giris" />
+  if (unauthenticated) return <ProtectedRoute account={null}>{null}</ProtectedRoute>
   if (!data) return <main className="dashboard-loading"><p role={error ? 'alert' : 'status'}>{error || 'Bütçen yükleniyor…'}</p>{error && <Link to="/">Ana sayfaya dön</Link>}</main>
 
-  return <WorkspaceProvider key={data.account.id} initial={data.workspace}>
-    <Panel account={data.account} logout={logout} error={error} />
-  </WorkspaceProvider>
+  return (
+    <ProtectedRoute account={data.account}>
+      <WorkspaceProvider key={data.account.id} initial={data.workspace}>
+        <Panel account={data.account} logout={logout} error={error} />
+      </WorkspaceProvider>
+    </ProtectedRoute>
+  )
 }

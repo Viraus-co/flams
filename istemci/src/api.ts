@@ -9,6 +9,13 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (response.status === 204) return undefined as T
   const result = await response.json().catch(() => null)
   if (!response.ok) {
+    if (response.status === 429) {
+      const retryAfter = response.headers.get('Retry-After')
+      const message = retryAfter
+        ? `Çok fazla giriş denemesi yapıldı. ${retryAfter} saniye sonra tekrar dene.`
+        : 'Çok fazla giriş denemesi yapıldı. Lütfen biraz sonra tekrar dene.'
+      throw new ApiError(429, message)
+    }
     const detail = result?.detail
     throw new ApiError(response.status, typeof detail === 'string' ? detail : 'İşlem tamamlanamadı. Girdi ve bağlantıyı kontrol et.')
   }

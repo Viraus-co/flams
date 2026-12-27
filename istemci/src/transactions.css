@@ -45,6 +45,40 @@
 .transaction-create-fab > span { display: grid; width: 27px; height: 27px; place-items: center; border-radius: 50%; background: #fff3e628; }
 .transaction-create-fab:hover { background: linear-gradient(135deg, #9b5140, #73362c); }
 
+.transaction-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.transaction-csv-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 5px 11px;
+  border: 1px solid #e4c9b8;
+  border-radius: 999px;
+  background: #fff9f2;
+  color: #773d29;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.transaction-csv-btn:hover:not(:disabled) { background: #f6e1d4; }
+.transaction-csv-btn:disabled { opacity: .6; cursor: default; }
+.transaction-csv-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.transaction-csv-notice {
+  margin: 10px 0 0;
+  padding: 8px 11px;
+  border: 1px solid #cce3d6;
+  border-radius: 9px;
+  background: #edf7f1;
+  color: #225c42;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .transaction-search {
   display: flex;
   align-items: center;

@@ -138,3 +138,6 @@
 .overview-cashflow__controls .workspace-month-input { display: flex; align-items: center; gap: 7px; font-size: 12px; }
 .overview-cashflow__controls .workspace-month-input input { width: auto; min-height: 32px; padding: 4px 6px; font-size: 13px; }
 .overview-cashflow__controls .overview-legend { padding-top: 0; }
+
+.protected-forbidden { max-width: 560px; }
+.protected-forbidden__actions { margin-top: 16px; }

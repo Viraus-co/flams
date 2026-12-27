@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import heroImage from './hero.webp'
 import logoImage from './flams-logo.png'
 import budgetImage from './budget.webp'
 import './style.css'
-import { AuthCard, Dashboard } from './account.jsx'
+import { AuthCard, Dashboard } from './account'
 import { api } from './api'
+import type { AuthUser } from './protected-route'
 
 const features = [
   {
@@ -27,12 +28,14 @@ const features = [
     title: 'Harcama analizi',
     description: 'Harcama dağılımını gör, bütçendeki değişimleri fark et.',
   },
-]
+] as const
 
 const exampleMonths = {
-  'Kasım': { income: 32000, categories: [['Ev ve faturalar', 9700], ['Market', 5250], ['Ulaşım', 1950]] },
-  'Aralık': { income: 34500, categories: [['Ev ve faturalar', 10200], ['Market', 4700], ['Ulaşım', 1630]] },
+  Kasım: { income: 32000, categories: [['Ev ve faturalar', 9700], ['Market', 5250], ['Ulaşım', 1950]] as const },
+  Aralık: { income: 34500, categories: [['Ev ve faturalar', 10200], ['Market', 4700], ['Ulaşım', 1630]] as const },
 }
+type ExampleMonthKey = keyof typeof exampleMonths
+
 const currency = new Intl.NumberFormat('tr-TR', {
   style: 'currency',
   currency: 'TRY',
@@ -42,7 +45,8 @@ const currency = new Intl.NumberFormat('tr-TR', {
 const questions = [
   ['Flams hesabında neleri takip edebilirim?', 'Gelir ve giderlerini kaydedebilir, toplam bakiyeni ve işlem geçmişini genel bakış ekranından takip edebilirsin.'],
   ['Banka hesabı veya kart bağlamam gerekiyor mu?', 'Hayır. Gelir ve gider kayıtlarını kendin eklersin. Flams kart bilgisi istemez.'],
-]
+] as const
+
 function Brand() {
   return (
     <a className="brand" href="#baslangic" aria-label="Flams ana sayfa">
@@ -63,7 +67,7 @@ function MonthlyBudget() {
         <div className="budget-readout">
           <div className="budget-readout__label"><span>Aralık bütçesi</span></div>
           <strong>{currency.format(limit - spent)} kaldı</strong>
-          <meter min="0" max={limit} value={spent} aria-label="Aylık bütçeden harcanan tutar" />
+          <meter min={0} max={limit} value={spent} aria-label="Aylık bütçeden harcanan tutar" />
           <div className="budget-readout__amount"><span>{currency.format(spent)} harcandı</span><span>{currency.format(limit)} limit</span></div>
         </div>
       </div>
@@ -78,7 +82,7 @@ function MonthlyBudget() {
 }
 
 function SpendingBreakdown() {
-  const [month, setMonth] = useState('Aralık')
+  const [month, setMonth] = useState<ExampleMonthKey>('Aralık')
   const { income, categories } = exampleMonths[month]
   const expenses = categories.reduce((total, [, amount]) => total + amount, 0)
 
@@ -93,7 +97,7 @@ function SpendingBreakdown() {
         <div className="analysis-card__header">
           <h3>Harcama dağılımı</h3>
           <div className="month-switch" role="group" aria-label="Analiz ayı">
-            {Object.keys(exampleMonths).map((name) => (
+            {(Object.keys(exampleMonths) as ExampleMonthKey[]).map((name) => (
               <button type="button" aria-pressed={month === name} key={name} onClick={() => setMonth(name)}>{name}</button>
             ))}
           </div>
@@ -108,7 +112,7 @@ function SpendingBreakdown() {
             {categories.map(([name, amount]) => (
               <li key={name}>
                 <div><span>{name}</span><strong>{currency.format(amount)}</strong></div>
-                <meter min="0" max={expenses} value={amount} aria-label={`${name}, toplam gider içindeki payı`} />
+                <meter min={0} max={expenses} value={amount} aria-label={`${name}, toplam gider içindeki payı`} />
               </li>
             ))}
           </ul>
@@ -118,7 +122,13 @@ function SpendingBreakdown() {
   )
 }
 
-function Landing({ openAuth, account, goDashboard }) {
+interface LandingProps {
+  openAuth: (event: MouseEvent<HTMLAnchorElement>) => void
+  account: AuthUser | null
+  goDashboard?: (event: MouseEvent<HTMLAnchorElement>) => void
+}
+
+function Landing({ openAuth, account, goDashboard }: LandingProps) {
   return (
     <main className="page" id="baslangic">
       <div className="frame">
@@ -212,16 +222,18 @@ function Landing({ openAuth, account, goDashboard }) {
   )
 }
 
-function readAuthMode(search) {
+type AuthMode = 'giris' | 'kayit' | null
+
+function readAuthMode(search?: string): AuthMode {
   const mode = new URLSearchParams(search ?? window.location.search).get('sayfa')
   return mode === 'giris' || mode === 'kayit' ? mode : null
 }
 
-function FlamsHome({ search, goDashboard }) {
-  const [mode, setMode] = useState(() => readAuthMode(search))
-  const [account, setAccount] = useState(null)
-  const dialog = useRef(null)
-  const opener = useRef(null)
+function FlamsHome({ search, goDashboard }: { search?: string; goDashboard?: (event: MouseEvent<HTMLAnchorElement>) => void }) {
+  const [mode, setMode] = useState<AuthMode>(() => readAuthMode(search))
+  const [account, setAccount] = useState<AuthUser | null>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     setMode(readAuthMode(search))
@@ -230,7 +242,7 @@ function FlamsHome({ search, goDashboard }) {
   useEffect(() => {
     if (window.location.protocol === 'file:') return
     const controller = new AbortController()
-    api('auth/ben', { signal: controller.signal })
+    api<AuthUser>('auth/ben', { signal: controller.signal })
       .then((user) => setAccount(user))
       .catch(() => setAccount(null))
     return () => controller.abort()
@@ -247,19 +259,21 @@ function FlamsHome({ search, goDashboard }) {
   useEffect(() => {
     const node = dialog.current
     document.title = mode === 'giris' ? 'Giriş yap — Flams' : mode === 'kayit' ? 'Kayıt ol — Flams' : 'Flams — Kişisel bütçe takibi'
+    if (!node) return
     if (mode) {
       if (!node.open) node.showModal()
-      node.querySelector('#auth-title')?.focus({ preventScroll: true })
+      node.querySelector<HTMLElement>('#auth-title')?.focus({ preventScroll: true })
     } else if (node.open) {
       node.close()
     }
   }, [mode])
 
-  function updateAuth(event) {
+  function updateAuth(event: MouseEvent<HTMLAnchorElement>) {
     if (window.location.protocol === 'file:') return
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
     const next = new URL(event.currentTarget.href).searchParams.get('sayfa')
+    if (next !== 'giris' && next !== 'kayit') return
     const location = new URL(window.location.href)
     location.searchParams.set('sayfa', next)
     if (mode) {
@@ -287,7 +301,7 @@ function FlamsHome({ search, goDashboard }) {
     }
   }
 
-  function closeFromBackdrop(event) {
+  function closeFromBackdrop(event: MouseEvent<HTMLDialogElement>) {
     if (event.target !== event.currentTarget) return
     const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
     if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) closeAuth()
@@ -296,10 +310,14 @@ function FlamsHome({ search, goDashboard }) {
   return (
     <>
       <Landing openAuth={updateAuth} account={account} goDashboard={goDashboard} />
-      <dialog className="auth-modal" ref={dialog} aria-labelledby="auth-title"
+      <dialog
+        className="auth-modal"
+        ref={dialog}
+        aria-labelledby="auth-title"
         onCancel={(event) => { event.preventDefault(); closeAuth() }}
         onClick={closeFromBackdrop}
-        onClose={() => opener.current?.focus({ preventScroll: true })}>
+        onClose={() => opener.current?.focus({ preventScroll: true })}
+      >
         {mode && <AuthCard key={mode} register={mode === 'kayit'} close={closeAuth} switchMode={updateAuth} />}
       </dialog>
     </>
@@ -309,7 +327,7 @@ function FlamsHome({ search, goDashboard }) {
 function HomeRoute() {
   const { search } = useLocation()
   const navigate = useNavigate()
-  function goDashboard(event) {
+  function goDashboard(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
     navigate('/ozet')
@@ -317,13 +335,16 @@ function HomeRoute() {
   return new URLSearchParams(search).get('sayfa') === 'panel' ? <Navigate replace to="/ozet" /> : <FlamsHome search={search} goDashboard={goDashboard} />
 }
 
-createRoot(document.getElementById('root')).render(window.location.protocol === 'file:' ? <FlamsHome /> : (
-  <BrowserRouter>
-    <Routes>
-      <Route path="/" element={<HomeRoute />} />
-      <Route path="/giris" element={<Navigate replace to="/?sayfa=giris" />} />
-      <Route path="/kayit" element={<Navigate replace to="/?sayfa=kayit" />} />
-      <Route path="/*" element={<Dashboard />} />
-    </Routes>
-  </BrowserRouter>
-))
+const rootElement = document.getElementById('root')
+if (rootElement) {
+  createRoot(rootElement).render(window.location.protocol === 'file:' ? <FlamsHome /> : (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<HomeRoute />} />
+        <Route path="/giris" element={<Navigate replace to="/?sayfa=giris" />} />
+        <Route path="/kayit" element={<Navigate replace to="/?sayfa=kayit" />} />
+        <Route path="/*" element={<Dashboard />} />
+      </Routes>
+    </BrowserRouter>
+  ))
+}
