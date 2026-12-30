@@ -2,6 +2,8 @@
 
 **IST4017 Web Programlama (2026–2027 Güz) · Proje 5: Kişisel Bütçe Takibi**
 
+**GitHub deposu:** https://github.com/Viraus-co/flams
+
 Flams, kullanıcıların nakit, banka ve kredi hesaplarını, gelir/gider işlemlerini, kişisel kategorilerini ve aylık bütçelerini güvenle yönettiği uçtan uca bir web uygulamasıdır. Tüm finansal veriler kullanıcı bazında yalıtılır; yönetici rolü yalnızca varsayılan kategorileri yönetir ve anonim kullanıcı sayısını görür.
 
 ## Ekran Görüntüleri
